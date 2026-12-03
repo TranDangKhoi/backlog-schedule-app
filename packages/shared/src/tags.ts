@@ -1,10 +1,10 @@
 /**
- * Genres are stored in the `genre` text column as a comma-separated list ("Action, Souls-like").
- * That keeps old single-genre values valid and needs no extra table.
+ * Genres and platforms are stored as comma-separated text ("Action, Souls-like", "Steam, PS5").
+ * That keeps old single values valid and needs no extra tables.
  */
-export const MAX_GENRES = 8
+export const MAX_TAGS = 8
 
-export const splitGenres = (value: string) => [
+export const splitTags = (value: string) => [
   ...new Set(
     value
       .split(',')
@@ -13,7 +13,7 @@ export const splitGenres = (value: string) => [
   ),
 ]
 
-export const joinGenres = (genres: string[]) => genres.join(', ')
+export const joinTags = (tags: string[]) => tags.join(', ')
 
 /** Suggestions for the genre picker. You can still add any genre that isn't listed. */
 export const COMMON_GENRES = [
@@ -98,4 +98,45 @@ export const COMMON_GENRES = [
   'Indie',
   'Co-op',
   'Multiplayer',
+]
+
+/** Suggestions for the platform picker: stores/launchers and consoles. Anything else can be typed. */
+export const COMMON_PLATFORMS = [
+  // PC stores & launchers
+  'PC',
+  'Steam',
+  'Epic Games',
+  'GOG',
+  'Xbox PC / Game Pass',
+  'EA App',
+  'Ubisoft Connect',
+  'Battle.net',
+  'Rockstar Launcher',
+  'itch.io',
+  'Microsoft Store',
+  // PlayStation
+  'PS5',
+  'PS4',
+  'PS Vita',
+  'PS3',
+  // Xbox
+  'Xbox Series X|S',
+  'Xbox One',
+  'Xbox 360',
+  // Nintendo
+  'Switch 2',
+  'Switch',
+  '3DS',
+  'Wii U',
+  // Handheld PCs & other
+  'Steam Deck',
+  'ROG Ally',
+  'Legion Go',
+  'Mac',
+  'Linux',
+  'iOS',
+  'Android',
+  'Meta Quest',
+  'PS VR2',
+  'Emulator',
 ]

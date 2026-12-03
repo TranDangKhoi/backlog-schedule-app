@@ -3,7 +3,7 @@ import type { GapMove } from './gaps'
 
 export * from './played'
 export * from './gaps'
-export * from './genres'
+export * from './tags'
 
 /**
  * Shared zod schemas — the single source of truth for what the API accepts and returns.
@@ -41,8 +41,9 @@ export const ALL_WEEKDAYS = [0, 1, 2, 3, 4, 5, 6]
 
 export const GameInput = z.object({
   title: z.string().trim().min(1, 'Title is required').max(200),
-  platform: z.string().trim().max(50).default(''),
-  /** Comma-separated tags, e.g. "Action, Souls-like". See `splitGenres` / `joinGenres`. */
+  /** Comma-separated tags, e.g. "Steam, PS5". See `splitTags` / `joinTags`. */
+  platform: z.string().trim().max(300).default(''),
+  /** Comma-separated tags, e.g. "Action, Souls-like". */
   genre: z.string().trim().max(300).default(''),
   status: GameStatus.default('backlog'),
   priority: Priority.default('medium'),
@@ -136,6 +137,21 @@ export type GameLookupDetails = {
   releaseDate: string
   comingSoon: boolean
 }
+
+/** Time to beat from IGDB, in hours (rounded to 0.5). null = IGDB has no number for that style. */
+export type TimeToBeat = {
+  rushed: number | null
+  normal: number | null
+  completionist: number | null
+  /** How many players submitted times. Low counts are rough estimates. */
+  submissions: number
+  /** The IGDB game it matched, so you can tell if it picked the right one. */
+  igdbName: string
+  igdbUrl: string
+}
+
+/** `configured: false` = no Twitch/IGDB keys in apps/server/.env. `result: null` = not found. */
+export type TimeToBeatLookup = { configured: boolean; result: TimeToBeat | null }
 
 // ---------- Query params ----------
 
