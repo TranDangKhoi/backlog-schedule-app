@@ -1,4 +1,4 @@
-import { COMMON_GENRES, MAX_GENRES, joinGenres, splitGenres } from '@backlog/shared'
+import { COMMON_GENRES, COMMON_PLATFORMS, MAX_TAGS, joinTags, splitTags } from '@backlog/shared'
 import { useQuery } from '@tanstack/react-query'
 import { CheckIcon, PlusIcon, XIcon } from 'lucide-react'
 import { useRef, useState } from 'react'
@@ -11,20 +11,35 @@ const normalize = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, '')
 
 type Option = { label: string; custom?: boolean }
 
+type InputProps = { id?: string; value: string; onChange: (value: string) => void }
+
+export const GenreInput = (props: InputProps) => (
+  <TagInput {...props} field="genre" suggestions={COMMON_GENRES} noun="genres" />
+)
+
+export const PlatformInput = (props: InputProps) => (
+  <TagInput {...props} field="platform" suggestions={COMMON_PLATFORMS} noun="platforms" />
+)
+
 /**
- * Multi-select tag picker for genres. Pick from your own genres + a list of common ones,
+ * Multi-select tag picker. Pick from values you've used on other games + a common list,
  * or type anything and press Enter to add it. The value is a comma-separated string.
  */
-export function GenreInput({
+function TagInput({
   id,
   value,
   onChange,
-}: {
-  id?: string
-  value: string
-  onChange: (value: string) => void
+  field,
+  suggestions,
+  noun,
+}: InputProps & {
+  /** Which game field to collect your previously used values from. */
+  field: 'genre' | 'platform'
+  suggestions: string[]
+  /** Plural, for placeholders: "genres", "platforms". */
+  noun: string
 }) {
-  const selected = splitGenres(value)
+  const selected = splitTags(value)
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState(false)
   const [index, setIndex] = useState(0)
@@ -32,10 +47,10 @@ export function GenreInput({
   const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
 
-  // Genres you've already used come first, then the common list (no duplicates).
+  // Values you've already used come first, then the common list (no duplicates).
   const { data: games = [] } = useQuery(gameQueries.list())
   const known = new Map<string, string>()
-  for (const g of [...games.flatMap((game) => splitGenres(game.genre)), ...COMMON_GENRES])
+  for (const g of [...games.flatMap((game) => splitTags(game[field])), ...suggestions])
     if (!known.has(normalize(g))) known.set(normalize(g), g)
 
   const q = normalize(query)
@@ -48,7 +63,7 @@ export function GenreInput({
     ...(q && !known.has(q) && !isSelected(query) ? [{ label: query.trim(), custom: true }] : []),
     ...matches.map((label) => ({ label })),
   ]
-  const full = selected.length >= MAX_GENRES
+  const full = selected.length >= MAX_TAGS
 
   const toggle = (label: string) => {
     const next = isSelected(label)
@@ -56,7 +71,7 @@ export function GenreInput({
       : full
         ? selected
         : [...selected, label]
-    onChange(joinGenres(next))
+    onChange(joinTags(next))
     setQuery('')
     setIndex(0)
     inputRef.current?.focus()
@@ -104,7 +119,7 @@ export function GenreInput({
             autoComplete="off"
             value={query}
             placeholder={
-              full ? `Up to ${MAX_GENRES} genres` : selected.length ? 'Add more…' : 'Search genres…'
+              full ? `Up to ${MAX_TAGS} ${noun}` : selected.length ? 'Add more…' : `Search ${noun}…`
             }
             disabled={full && !query}
             className="h-7 min-w-24 flex-1 bg-transparent px-1 outline-none placeholder:text-muted-foreground disabled:cursor-default"
@@ -126,7 +141,7 @@ export function GenreInput({
                 e.preventDefault() // don't submit the form
                 toggle(options[index].label)
               } else if (e.key === 'Backspace' && !query && selected.length) {
-                onChange(joinGenres(selected.slice(0, -1)))
+                onChange(joinTags(selected.slice(0, -1)))
               }
             }}
           />
@@ -143,7 +158,7 @@ export function GenreInput({
       >
         <div ref={listRef} role="listbox" aria-multiselectable className="max-h-64 overflow-y-auto">
           {options.length === 0 && (
-            <p className="px-2 py-4 text-center text-sm text-muted-foreground">No genres found.</p>
+            <p className="px-2 py-4 text-center text-sm text-muted-foreground">No {noun} found.</p>
           )}
           {options.map((o, i) => {
             const on = !o.custom && isSelected(o.label)
@@ -181,7 +196,7 @@ export function GenreInput({
         </div>
         {full && (
           <p className="border-t px-2 pt-1.5 pb-1 text-xs text-muted-foreground">
-            That's the max of {MAX_GENRES}. Remove one to add another.
+            That's the max of {MAX_TAGS}. Remove one to add another.
           </p>
         )}
       </PopoverContent>

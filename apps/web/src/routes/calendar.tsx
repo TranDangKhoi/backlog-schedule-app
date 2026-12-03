@@ -71,7 +71,7 @@ export function CalendarPage() {
   const navigate = useNavigate({ from: '/calendar' })
   const budget = useSettings((s) => s.dailyBudget)
   const weekStartsOn = useSettings((s) => s.weekStartsOn)
-  const scheduleDialog = useDialog<string>()
+  const scheduleDialog = useDialog<string | undefined>()
   // Hovering a game (chip or legend) highlights all of its days; clicking pins it (in the URL).
   const [hoveredGame, setHoveredGame] = useState<number | null>(null)
   const [finderOpen, setFinderOpen] = useState(false)
@@ -181,7 +181,7 @@ export function CalendarPage() {
         }
       >
         <CloseGapsButton />
-        <Button onClick={() => scheduleDialog.show(isCurrentMonth ? today : monthFirst)}>
+        <Button onClick={() => scheduleDialog.show(undefined)}>
           <PlusIcon /> Schedule game
         </Button>
       </PageHeader>
@@ -310,7 +310,8 @@ export function CalendarPage() {
                     className={cn(
                       'flex size-6 items-center justify-center rounded-full text-xs',
                       isPast && inMonth && 'text-muted-foreground',
-                      day.date === today && 'bg-primary font-semibold text-primary-foreground',
+                      day.date === today &&
+                        'bg-primary font-semibold text-primary-foreground shadow-[0_0_10px] shadow-primary/60',
                     )}
                   >
                     {format(parseISO(day.date), 'd')}
@@ -399,7 +400,7 @@ export function CalendarPage() {
             <button
               type="button"
               className="underline underline-offset-2"
-              onClick={() => scheduleDialog.show(isCurrentMonth ? today : monthFirst)}
+              onClick={() => scheduleDialog.show(undefined)}
             >
               Schedule a game
             </button>

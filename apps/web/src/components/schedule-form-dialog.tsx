@@ -66,7 +66,7 @@ export function ScheduleFormDialog({ open, onOpenChange, ...rest }: Props) {
 // Monday-first order reads more naturally in a toggle row.
 const WEEKDAY_ORDER = [1, 2, 3, 4, 5, 6, 0]
 
-function ScheduleForm({
+export function ScheduleForm({
   schedule,
   gameId,
   startDate,

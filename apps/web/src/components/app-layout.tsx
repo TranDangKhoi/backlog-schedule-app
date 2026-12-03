@@ -38,8 +38,10 @@ export function AppLayout() {
         <header className="sticky top-0 z-40 border-b bg-background/80 backdrop-blur">
           <div className="mx-auto flex h-14 max-w-6xl items-center gap-2 px-4">
             <Link to="/" className="mr-4 flex items-center gap-2 font-semibold">
-              <Gamepad2Icon className="size-5 text-primary" />
-              <span className="hidden sm:inline">Backlog Scheduler</span>
+              <Gamepad2Icon className="size-5 text-primary drop-shadow-[0_0_6px_var(--color-primary)]" />
+              <span className="hidden font-heading font-bold tracking-wide uppercase sm:inline">
+                Backlog <span className="text-primary">Scheduler</span>
+              </span>
             </Link>
             <nav className="flex items-center gap-1">
               {NAV.map(({ to, label, icon: Icon }) => (
@@ -47,7 +49,7 @@ export function AppLayout() {
                   key={to}
                   to={to}
                   activeOptions={{ exact: to === '/' }}
-                  className="flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground data-[status=active]:bg-muted data-[status=active]:text-foreground"
+                  className="flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground data-[status=active]:bg-primary/12 data-[status=active]:text-foreground data-[status=active]:[&_svg]:text-primary"
                 >
                   <Icon className="size-4" />
                   <span className="hidden md:inline">{label}</span>
@@ -85,7 +87,7 @@ export function NotFound() {
   useDocumentTitle('Page not found')
   return (
     <div className="grid place-items-center gap-3 py-24 text-center">
-      <p className="text-4xl font-bold">404</p>
+      <p className="font-heading text-5xl font-bold text-primary">404</p>
       <p className="text-muted-foreground">This page doesn't exist.</p>
       <Button asChild variant="outline">
         <Link to="/">Back to dashboard</Link>
@@ -107,7 +109,7 @@ export function PageHeader({
   return (
     <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+        <h1 className="font-heading text-2xl font-bold tracking-wide">{title}</h1>
         {description && <p className="text-sm text-muted-foreground">{description}</p>}
       </div>
       {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}

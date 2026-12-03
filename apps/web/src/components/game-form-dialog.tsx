@@ -1,19 +1,7 @@
-import {
-  GAME_STATUSES,
-  GameInput,
-  PRIORITIES,
-  type Game,
-  type GameStatus,
-  type GameSuggestion,
-  type Priority,
-} from '@backlog/shared'
-import { useForm } from '@tanstack/react-form'
-import { ExternalLinkIcon } from 'lucide-react'
-import { toast } from 'sonner'
 import { blockNonNumericKeys, Field, numberOrNull } from '@/components/field'
 import { GameCover } from '@/components/game-badges'
 import { GameTitleInput } from '@/components/game-title-input'
-import { GenreInput } from '@/components/genre-input'
+import { GenreInput, PlatformInput } from '@/components/tag-input'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -35,6 +23,23 @@ import { Textarea } from '@/components/ui/textarea'
 import { api } from '@/lib/api'
 import { PRIORITY_META, STATUS_META } from '@/lib/game-meta'
 import { useCreateGame, useUpdateGame } from '@/lib/queries'
+import { cn } from '@/lib/utils'
+import {
+  GAME_STATUSES,
+  GameInput,
+  joinTags,
+  PRIORITIES,
+  splitTags,
+  type Game,
+  type GameStatus,
+  type GameSuggestion,
+  type Priority,
+  type TimeToBeatLookup,
+} from '@backlog/shared'
+import { useForm } from '@tanstack/react-form'
+import { ExternalLinkIcon, Loader2Icon } from 'lucide-react'
+import { useState } from 'react'
+import { toast } from 'sonner'
 
 type Props = {
   open: boolean
@@ -47,7 +52,7 @@ type Props = {
 export function GameFormDialog({ open, onOpenChange, ...rest }: Props) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="sm:max-w-3xl">
         {/* Mounted only while open, so the form resets every time it opens. */}
         <GameForm {...rest} onDone={() => onOpenChange(false)} />
       </DialogContent>
@@ -57,7 +62,15 @@ export function GameFormDialog({ open, onOpenChange, ...rest }: Props) {
 
 const shape = GameInput.shape
 
-function GameForm({
+type TimeToBeatState =
+  | { status: 'idle' }
+  | { status: 'loading' }
+  | { status: 'error' }
+  | { status: 'done'; lookup: TimeToBeatLookup }
+
+const hltbUrl = (title: string) => `https://howlongtobeat.com/?q=${encodeURIComponent(title)}`
+
+export function GameForm({
   game,
   onCreated,
   onDone,
@@ -88,12 +101,38 @@ function GameForm({
     },
   })
 
+  const [ttb, setTtb] = useState<TimeToBeatState>({ status: 'idle' })
+
+  /**
+   * Hours to beat from IGDB. `auto` = triggered by picking a Steam game: fills the field
+   * with the "normal" time if it's empty, and stays quiet if IGDB isn't set up.
+   */
+  async function fetchTimeToBeat(auto: boolean) {
+    const steamAppId = form.getFieldValue('steamAppId') ?? undefined
+    const title = form.getFieldValue('title').trim() || undefined
+    if (!steamAppId && !title) return
+    setTtb({ status: 'loading' })
+    try {
+      const lookup = await api.lookup.timeToBeat({ steamAppId, title })
+      if (auto && !lookup.configured) return setTtb({ status: 'idle' })
+      setTtb({ status: 'done', lookup })
+      const hours = lookup.result?.normal ?? lookup.result?.rushed
+      if (auto && hours && form.getFieldValue('estimatedHours') == null)
+        form.setFieldValue('estimatedHours', hours)
+    } catch {
+      setTtb(auto ? { status: 'idle' } : { status: 'error' })
+    }
+  }
+
   /** Fill in details from a picked Steam game. Every field stays editable afterwards. */
   async function applySteamGame(s: GameSuggestion) {
     form.setFieldValue('title', s.name)
     form.setFieldValue('steamAppId', s.steamAppId)
     form.setFieldValue('coverUrl', s.thumbnail) // small image right away, replaced below
-    if (!form.getFieldValue('platform')) form.setFieldValue('platform', 'PC')
+    const platforms = splitTags(form.getFieldValue('platform'))
+    if (!platforms.some((p) => p.toLowerCase() === 'steam'))
+      form.setFieldValue('platform', joinTags([...platforms, 'Steam']))
+    void fetchTimeToBeat(true) // in parallel with the Steam details below
     try {
       const details = await api.lookup.steam(s.steamAppId)
       // Don't clobber a cover URL the user already changed while we were fetching.
@@ -150,7 +189,7 @@ function GameForm({
                 rel="noreferrer"
                 className="inline-flex items-center gap-0.5 underline-offset-2 hover:underline"
               >
-                store page <ExternalLinkIcon className="size-3" />
+                Store page <ExternalLinkIcon className="size-3" />
               </a>
               <button
                 type="button"
@@ -164,125 +203,181 @@ function GameForm({
         }
       </form.Subscribe>
 
-      {/* Platform | Status | Priority on one row. */}
-      <div className="grid grid-cols-3 gap-x-3 gap-y-2">
-        <form.Field name="platform">
+      {/* Two columns on wider screens: cover on the left, details on the right. */}
+      <div className="grid gap-x-5 gap-y-2 md:grid-cols-[15rem_1fr]">
+        <form.Field name="coverUrl" validators={{ onChange: shape.coverUrl.unwrap() }}>
           {(field) => (
-            <Field label="Platform" htmlFor={field.name}>
-              <Input
-                id={field.name}
-                value={field.state.value}
-                onChange={(e) => field.handleChange(e.target.value)}
-                placeholder="PC, PS5, Switch…"
+            <div className="grid content-start gap-2">
+              <GameCover
+                url={field.state.value}
+                title="Cover preview"
+                className="aspect-460/215 h-auto w-full rounded-lg max-md:hidden"
               />
-            </Field>
-          )}
-        </form.Field>
-        <form.Field name="status">
-          {(field) => (
-            <Field label="Status">
-              <Select
-                value={field.state.value}
-                onValueChange={(v) => field.handleChange(v as GameStatus)}
+              <Field
+                label="Cover image URL"
+                htmlFor={field.name}
+                errors={field.state.meta.errors}
+                hint="Filled in from Steam. Paste any image URL to override."
               >
-                <SelectTrigger className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {GAME_STATUSES.map((s) => (
-                    <SelectItem key={s} value={s}>
-                      {STATUS_META[s].label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </Field>
-          )}
-        </form.Field>
-        <form.Field name="priority">
-          {(field) => (
-            <Field label="Priority">
-              <Select
-                value={field.state.value}
-                onValueChange={(v) => field.handleChange(v as Priority)}
-              >
-                <SelectTrigger className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {PRIORITIES.map((p) => (
-                    <SelectItem key={p} value={p}>
-                      {PRIORITY_META[p].label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </Field>
-          )}
-        </form.Field>
-      </div>
-
-      <form.Field name="genre">
-        {(field) => (
-          <Field
-            label="Genres"
-            htmlFor={field.name}
-            hint="Pick as many as fit. Type and press Enter to add your own."
-          >
-            <GenreInput id={field.name} value={field.state.value} onChange={field.handleChange} />
-          </Field>
-        )}
-      </form.Field>
-
-      <form.Field name="estimatedHours" validators={{ onChange: shape.estimatedHours.unwrap() }}>
-        {(field) => (
-          <Field
-            label="Estimated hours to beat"
-            htmlFor={field.name}
-            errors={field.state.meta.errors}
-            hint="Check HowLongToBeat. Used to track progress and predict when you'll finish."
-          >
-            <Input
-              id={field.name}
-              type="number"
-              onKeyDown={blockNonNumericKeys}
-              min={0}
-              step={0.5}
-              value={field.state.value ?? ''}
-              onChange={(e) => field.handleChange(numberOrNull(e.target.value))}
-              placeholder="e.g. 60"
-            />
-          </Field>
-        )}
-      </form.Field>
-
-      <form.Field name="coverUrl" validators={{ onChange: shape.coverUrl.unwrap() }}>
-        {(field) => (
-          <Field
-            label="Cover image URL"
-            htmlFor={field.name}
-            errors={field.state.meta.errors}
-            hint="Filled in from Steam when you pick a suggestion. Paste any image URL to override."
-          >
-            <div className="flex items-center gap-2">
-              <GameCover url={field.state.value} title="Cover preview" className="h-9 w-20" />
-              <Input
-                id={field.name}
-                value={field.state.value}
-                onChange={(e) => field.handleChange(e.target.value)}
-                placeholder="https://…"
-              />
+                <div className="flex items-center gap-2">
+                  <GameCover
+                    url={field.state.value}
+                    title="Cover preview"
+                    className="h-9 w-20 md:hidden"
+                  />
+                  <Input
+                    id={field.name}
+                    value={field.state.value}
+                    onChange={(e) => field.handleChange(e.target.value)}
+                    placeholder="https://…"
+                  />
+                </div>
+              </Field>
             </div>
-          </Field>
-        )}
-      </form.Field>
+          )}
+        </form.Field>
+
+        <div className="grid content-start gap-2">
+          <div className="grid grid-cols-3 gap-x-3">
+            <form.Field name="status">
+              {(field) => (
+                <Field label="Status">
+                  <Select
+                    value={field.state.value}
+                    onValueChange={(v) => field.handleChange(v as GameStatus)}
+                  >
+                    <SelectTrigger className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {GAME_STATUSES.map((s) => (
+                        <SelectItem key={s} value={s}>
+                          {STATUS_META[s].label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+              )}
+            </form.Field>
+            <form.Field name="priority">
+              {(field) => (
+                <Field label="Priority">
+                  <Select
+                    value={field.state.value}
+                    onValueChange={(v) => field.handleChange(v as Priority)}
+                  >
+                    <SelectTrigger className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {PRIORITIES.map((p) => (
+                        <SelectItem key={p} value={p}>
+                          {PRIORITY_META[p].label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+              )}
+            </form.Field>
+            <form.Field
+              name="estimatedHours"
+              validators={{ onChange: shape.estimatedHours.unwrap() }}
+            >
+              {(field) => (
+                <Field
+                  label="Hours to beat"
+                  htmlFor={field.name}
+                  errors={field.state.meta.errors}
+                  hint={
+                    ttb.status === 'loading' ? (
+                      <span className="inline-flex items-center gap-1">
+                        <Loader2Icon className="size-3 animate-spin" /> Checking IGDB…
+                      </span>
+                    ) : (
+                      <form.Subscribe selector={(s) => s.values.title.trim()}>
+                        {(title) =>
+                          title ? (
+                            <button
+                              type="button"
+                              className="underline-offset-2 hover:text-foreground hover:underline"
+                              onClick={() => void fetchTimeToBeat(false)}
+                            >
+                              Get from IGDB
+                            </button>
+                          ) : (
+                            'Type a title first'
+                          )
+                        }
+                      </form.Subscribe>
+                    )
+                  }
+                >
+                  <Input
+                    id={field.name}
+                    type="number"
+                    onKeyDown={blockNonNumericKeys}
+                    min={0}
+                    step={0.5}
+                    value={field.state.value ?? ''}
+                    onChange={(e) => field.handleChange(numberOrNull(e.target.value))}
+                    placeholder="e.g. 60"
+                  />
+                </Field>
+              )}
+            </form.Field>
+          </div>
+
+          <form.Subscribe
+            selector={(s) => [s.values.title.trim(), s.values.estimatedHours] as const}
+          >
+            {([title, current]) => (
+              <TimeToBeatResult
+                state={ttb}
+                title={title}
+                current={current}
+                onPick={(hours) => form.setFieldValue('estimatedHours', hours)}
+              />
+            )}
+          </form.Subscribe>
+
+          <form.Field name="platform">
+            {(field) => (
+              <Field label="Platforms" htmlFor={field.name}>
+                <PlatformInput
+                  id={field.name}
+                  value={field.state.value}
+                  onChange={field.handleChange}
+                />
+              </Field>
+            )}
+          </form.Field>
+
+          <form.Field name="genre">
+            {(field) => (
+              <Field
+                label="Genres"
+                htmlFor={field.name}
+                hint="Type and press Enter to add your own."
+              >
+                <GenreInput
+                  id={field.name}
+                  value={field.state.value}
+                  onChange={field.handleChange}
+                />
+              </Field>
+            )}
+          </form.Field>
+        </div>
+      </div>
 
       <form.Field name="notes">
         {(field) => (
           <Field label="Notes" htmlFor={field.name}>
             <Textarea
               id={field.name}
-              rows={3}
+              rows={2}
               value={field.state.value}
               onChange={(e) => field.handleChange(e.target.value)}
               placeholder="Why you want to play it, which DLC, who recommended it…"
@@ -304,5 +399,82 @@ function GameForm({
         </form.Subscribe>
       </DialogFooter>
     </form>
+  )
+}
+
+/** IGDB's numbers under the hours field: click one to use it. Falls back to a HowLongToBeat link. */
+function TimeToBeatResult({
+  state,
+  title,
+  current,
+  onPick,
+}: {
+  state: TimeToBeatState
+  title: string
+  current: number | null
+  onPick: (hours: number) => void
+}) {
+  if (state.status === 'idle' || state.status === 'loading') return null
+
+  const hltb = (
+    <a
+      href={hltbUrl(title)}
+      target="_blank"
+      rel="noreferrer"
+      className="inline-flex items-center gap-0.5 underline underline-offset-2 hover:text-foreground"
+    >
+      look it up on HowLongToBeat <ExternalLinkIcon className="size-3" />
+    </a>
+  )
+  const box = 'mb-2 rounded-md border bg-muted/40 px-2.5 py-1.5 text-xs text-muted-foreground'
+
+  if (state.status === 'error')
+    return <p className={box}>Couldn't reach IGDB right now. Try again, or {hltb}.</p>
+  if (!state.lookup.configured)
+    return (
+      <p className={box}>
+        IGDB isn't set up yet (see <code>apps/server/.env.example</code>). For now, {hltb}.
+      </p>
+    )
+  const r = state.lookup.result
+  if (!r) return <p className={box}>No time-to-beat data on IGDB for this game. Try {hltb}.</p>
+
+  const options = [
+    ['Rushed', r.rushed],
+    ['Normal', r.normal],
+    ['100%', r.completionist],
+  ] as const
+  return (
+    <div className={cn(box, 'flex flex-wrap items-center gap-x-2 gap-y-1')}>
+      <span>
+        <a
+          href={r.igdbUrl}
+          target="_blank"
+          rel="noreferrer"
+          className="font-medium text-foreground underline-offset-2 hover:underline"
+        >
+          {r.igdbName}
+        </a>{' '}
+        on IGDB{r.submissions ? ` (${r.submissions} player${r.submissions === 1 ? '' : 's'})` : ''}
+      </span>
+      <span className="ml-auto flex gap-1">
+        {options.map(([label, hours]) =>
+          hours ? (
+            <button
+              key={label}
+              type="button"
+              title="Use this"
+              className={cn(
+                'rounded border bg-background px-1.5 py-0.5 hover:border-primary hover:text-foreground',
+                current === hours && 'border-primary text-foreground',
+              )}
+              onClick={() => onPick(hours)}
+            >
+              {label} <span className="font-medium tabular-nums">{hours}h</span>
+            </button>
+          ) : null,
+        )}
+      </span>
+    </div>
   )
 }

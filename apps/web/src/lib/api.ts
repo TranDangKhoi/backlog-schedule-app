@@ -1,4 +1,5 @@
 import type {
+  TimeToBeatLookup,
   FinishResult,
   BackupFile,
   Game,
@@ -78,6 +79,8 @@ export const api = {
     search: (q: string, signal?: AbortSignal) =>
       request<GameSuggestion[]>(`/lookup/search${qs({ q })}`, { signal }),
     steam: (appId: number) => request<GameLookupDetails>(`/lookup/steam/${appId}`),
+    timeToBeat: (params: { steamAppId?: number; title?: string }) =>
+      request<TimeToBeatLookup>(`/lookup/time-to-beat${qs(params)}`),
   },
   backup: {
     exportUrl: '/api/backup/export',

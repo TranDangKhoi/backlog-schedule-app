@@ -1,8 +1,8 @@
 import { PageHeader } from '@/components/app-layout'
 import { GameCover, PriorityLabel, StatusBadge } from '@/components/game-badges'
 import { CloseGapsButton } from '@/components/close-gaps-button'
+import { GameDialog } from '@/components/game-dialog'
 import { GameFormDialog } from '@/components/game-form-dialog'
-import { ScheduleFormDialog } from '@/components/schedule-form-dialog'
 import { TableRowsSkeleton } from '@/components/skeletons'
 import {
   AlertDialog,
@@ -371,14 +371,15 @@ export function GamesPage() {
       </Card>
 
       <GameFormDialog
-        open={dialog.open && (action?.kind === 'add' || action?.kind === 'edit')}
+        open={dialog.open && action?.kind === 'add'}
         onOpenChange={(o) => !o && close()}
-        game={action?.kind === 'edit' ? action.game : undefined}
       />
-      <ScheduleFormDialog
-        open={dialog.open && action?.kind === 'schedule'}
+      {/* Edit and Schedule share one dialog: two tabs, opened on the one you picked. */}
+      <GameDialog
+        open={dialog.open && (action?.kind === 'edit' || action?.kind === 'schedule')}
         onOpenChange={(o) => !o && close()}
-        gameId={action?.kind === 'schedule' ? action.game.id : undefined}
+        game={action?.kind === 'edit' || action?.kind === 'schedule' ? action.game : undefined}
+        tab={action?.kind === 'schedule' ? 'schedule' : 'details'}
       />
       <AlertDialog
         open={dialog.open && action?.kind === 'delete'}
