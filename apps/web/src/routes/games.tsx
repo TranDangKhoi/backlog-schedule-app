@@ -37,7 +37,7 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useDialog } from '@/hooks/use-dialog'
 import { useDocumentTitle } from '@/hooks/use-document-title'
 import { PRIORITY_META, STATUS_META } from '@/lib/game-meta'
-import { gameQueries, useDeleteGame } from '@/lib/queries'
+import { gameQueries, useDeleteGame, useFinishGame } from '@/lib/queries'
 import { formatDay, formatHours, progressPercent, shiftIso, todayIso } from '@/lib/schedule'
 import { cn } from '@/lib/utils'
 import { GAME_STATUSES, type Game, type GameWithStats } from '@backlog/shared'
@@ -62,6 +62,7 @@ import {
   PlusIcon,
   SearchIcon,
   Trash2Icon,
+  TrophyIcon,
 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
@@ -84,8 +85,9 @@ export function GamesPage() {
 
   const dialog = useDialog<Action>()
   const setAction = dialog.show
+  const finishGame = useFinishGame().mutate
   const action = dialog.data
-  const [sorting, setSorting] = useState<SortingState>([])
+  const [sorting, setSorting] = useState<SortingState>([{ id: 'from', desc: false }]) // soonest first; unscheduled last
   const close = dialog.close
 
   const columns = useMemo(
@@ -190,6 +192,11 @@ export function GamesPage() {
               <DropdownMenuItem onSelect={() => setAction({ kind: 'schedule', game: g })}>
                 <CalendarPlusIcon /> Schedule
               </DropdownMenuItem>
+              {g.status !== 'completed' && (
+                <DropdownMenuItem onSelect={() => finishGame(g.id)}>
+                  <TrophyIcon /> Finished early
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem onSelect={() => setAction({ kind: 'edit', game: g })}>
                 <PencilIcon /> Edit
               </DropdownMenuItem>
@@ -205,7 +212,7 @@ export function GamesPage() {
         ),
       }),
     ],
-    [setAction],
+    [setAction, finishGame],
   )
 
   // Memoized for the same reason as NO_GAMES: a fresh array each render re-triggers filtering.

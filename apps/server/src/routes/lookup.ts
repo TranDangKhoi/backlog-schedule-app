@@ -1,4 +1,4 @@
-import type { GameLookupDetails, GameSuggestion } from '@backlog/shared'
+import { joinGenres, type GameLookupDetails, type GameSuggestion } from '@backlog/shared'
 import { Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
@@ -28,6 +28,8 @@ async function steam<T>(path: string, attempts = 2): Promise<T> {
 
 /** Soundtrack listings clutter search results ("OST" as a whole word only, so "Ghost" is kept). */
 const MUSIC_ONLY = /soundtrack|\bOST\b/i
+/** Steam lists these under "genres", but they're store labels, not genres. */
+const NOT_GENRES = new Set(['free to play', 'early access'])
 
 type SteamSearch = { items: { type: string; id: number; name: string; tiny_image: string }[] }
 
@@ -71,7 +73,12 @@ export const lookupRoutes = new Hono()
       steamAppId: id,
       name: app.data.name,
       coverUrl: app.data.header_image,
-      genre: app.data.genres?.[0]?.description ?? '',
+      genre: joinGenres(
+        (app.data.genres ?? [])
+          .map((g) => g.description)
+          .filter((g) => !NOT_GENRES.has(g.toLowerCase()))
+          .slice(0, 3),
+      ),
       releaseDate: app.data.release_date?.date ?? '',
       comingSoon: app.data.release_date?.coming_soon ?? false,
     }

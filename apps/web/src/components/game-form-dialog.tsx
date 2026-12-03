@@ -13,6 +13,7 @@ import { toast } from 'sonner'
 import { blockNonNumericKeys, Field, numberOrNull } from '@/components/field'
 import { GameCover } from '@/components/game-badges'
 import { GameTitleInput } from '@/components/game-title-input'
+import { GenreInput } from '@/components/genre-input'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -163,7 +164,8 @@ function GameForm({
         }
       </form.Subscribe>
 
-      <div className="grid grid-cols-2 gap-x-4 gap-y-2">
+      {/* Platform | Status | Priority on one row. */}
+      <div className="grid grid-cols-3 gap-x-3 gap-y-2">
         <form.Field name="platform">
           {(field) => (
             <Field label="Platform" htmlFor={field.name}>
@@ -176,19 +178,6 @@ function GameForm({
             </Field>
           )}
         </form.Field>
-        <form.Field name="genre">
-          {(field) => (
-            <Field label="Genre" htmlFor={field.name}>
-              <Input
-                id={field.name}
-                value={field.state.value}
-                onChange={(e) => field.handleChange(e.target.value)}
-                placeholder="RPG, Roguelike…"
-              />
-            </Field>
-          )}
-        </form.Field>
-
         <form.Field name="status">
           {(field) => (
             <Field label="Status">
@@ -232,6 +221,18 @@ function GameForm({
           )}
         </form.Field>
       </div>
+
+      <form.Field name="genre">
+        {(field) => (
+          <Field
+            label="Genres"
+            htmlFor={field.name}
+            hint="Pick as many as fit. Type and press Enter to add your own."
+          >
+            <GenreInput id={field.name} value={field.state.value} onChange={field.handleChange} />
+          </Field>
+        )}
+      </form.Field>
 
       <form.Field name="estimatedHours" validators={{ onChange: shape.estimatedHours.unwrap() }}>
         {(field) => (

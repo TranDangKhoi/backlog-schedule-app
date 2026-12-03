@@ -70,6 +70,25 @@ export function useUpdateGame() {
   })
 }
 
+/** "Finished early": completed now, plans end today, upcoming plans removed. */
+export function useFinishGame() {
+  const invalidate = useInvalidateAll()
+  return useMutation({
+    mutationFn: (id: number) => api.games.finish(id),
+    onSuccess: ({ game, endedPlans, removedPlans }) => {
+      const parts = [
+        endedPlans && 'schedule now ends today',
+        removedPlans && `${removedPlans} upcoming plan${removedPlans === 1 ? '' : 's'} removed`,
+      ].filter(Boolean)
+      toast.success(`${game.title} marked as completed`, {
+        description: parts.length ? parts.join(', ') : undefined,
+      })
+      return invalidate()
+    },
+    onError,
+  })
+}
+
 export function useDeleteGame() {
   const invalidate = useInvalidateAll()
   return useMutation({

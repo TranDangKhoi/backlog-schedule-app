@@ -8,7 +8,7 @@ import {
   type GameWithStats,
   type Schedule,
 } from '@backlog/shared'
-import { asc, desc, eq } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, lte } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { db, schema } from '../db'
 import { IdParam, notFound, now, validate } from '../lib'
@@ -79,6 +79,40 @@ export const gamesRoutes = new Hono()
       .returning()
     if (!game) notFound('Game')
     return c.json(game)
+  })
+
+  /**
+   * "Finished early": mark the game completed and end its plans today.
+   * A plan running today now ends today; plans that haven't started yet are removed.
+   */
+  .post('/:id/finish', validate('param', IdParam), async (c) => {
+    const { id } = c.req.valid('param')
+    const today = localToday()
+    const result = await db.transaction(async (tx) => {
+      const [game] = await tx
+        .update(games)
+        .set({ status: 'completed', updatedAt: now() })
+        .where(eq(games.id, id))
+        .returning()
+      if (!game) notFound('Game')
+      const ended = await tx
+        .update(schedules)
+        .set({ endDate: today })
+        .where(
+          and(
+            eq(schedules.gameId, id),
+            lte(schedules.startDate, today),
+            gt(schedules.endDate, today),
+          ),
+        )
+        .returning({ id: schedules.id })
+      const removed = await tx
+        .delete(schedules)
+        .where(and(eq(schedules.gameId, id), gt(schedules.startDate, today)))
+        .returning({ id: schedules.id })
+      return { game, endedPlans: ended.length, removedPlans: removed.length }
+    })
+    return c.json(result)
   })
 
   .delete('/:id', validate('param', IdParam), async (c) => {

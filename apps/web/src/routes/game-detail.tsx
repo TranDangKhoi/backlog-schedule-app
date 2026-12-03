@@ -25,7 +25,13 @@ import {
 import { useDialog } from '@/hooks/use-dialog'
 import { useDocumentTitle } from '@/hooks/use-document-title'
 import { STATUS_META, gameColor } from '@/lib/game-meta'
-import { gameQueries, useDeleteGame, useDeleteSchedule, useUpdateGame } from '@/lib/queries'
+import {
+  gameQueries,
+  useDeleteGame,
+  useDeleteSchedule,
+  useFinishGame,
+  useUpdateGame,
+} from '@/lib/queries'
 import {
   WEEKDAY_LABELS,
   formatDay,
@@ -49,6 +55,7 @@ import {
   PencilIcon,
   PlusIcon,
   Trash2Icon,
+  TrophyIcon,
 } from 'lucide-react'
 
 const route = getRouteApi('/games/$gameId')
@@ -59,6 +66,7 @@ export function GameDetailPage() {
   const { data: game, isPending, isError } = useQuery(gameQueries.detail(gameId))
   const updateGame = useUpdateGame()
   const deleteGame = useDeleteGame()
+  const finishGame = useFinishGame()
   const deleteSchedule = useDeleteSchedule()
 
   const editDialog = useDialog()
@@ -106,6 +114,16 @@ export function GameDetailPage() {
             title={game.title}
             description={[game.platform, game.genre].filter(Boolean).join(' · ') || undefined}
           >
+            {game.status !== 'completed' && (
+              <Button
+                variant="outline"
+                disabled={finishGame.isPending}
+                onClick={() => finishGame.mutate(game.id)}
+                title="Mark as completed and end its schedule today"
+              >
+                <TrophyIcon /> Finished early
+              </Button>
+            )}
             <Button variant="outline" onClick={() => scheduleDialog.show(undefined)}>
               <CalendarPlusIcon /> Schedule
             </Button>

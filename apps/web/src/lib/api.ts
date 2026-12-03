@@ -1,4 +1,5 @@
 import type {
+  FinishResult,
   BackupFile,
   Game,
   GameDetail,
@@ -59,6 +60,8 @@ export const api = {
     update: (id: number, data: GameUpdate) =>
       request<Game>(`/games/${id}`, { method: 'PATCH', json: data }),
     remove: (id: number) => request<void>(`/games/${id}`, { method: 'DELETE' }),
+    /** Mark completed and end its plans today. */
+    finish: (id: number) => request<FinishResult>(`/games/${id}/finish`, { method: 'POST' }),
   },
   schedules: {
     list: (params: RangeParams = {}) => request<ScheduleWithGame[]>(`/schedules${qs(params)}`),

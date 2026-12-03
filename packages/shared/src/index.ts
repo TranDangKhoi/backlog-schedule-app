@@ -3,6 +3,7 @@ import type { GapMove } from './gaps'
 
 export * from './played'
 export * from './gaps'
+export * from './genres'
 
 /**
  * Shared zod schemas — the single source of truth for what the API accepts and returns.
@@ -41,7 +42,8 @@ export const ALL_WEEKDAYS = [0, 1, 2, 3, 4, 5, 6]
 export const GameInput = z.object({
   title: z.string().trim().min(1, 'Title is required').max(200),
   platform: z.string().trim().max(50).default(''),
-  genre: z.string().trim().max(50).default(''),
+  /** Comma-separated tags, e.g. "Action, Souls-like". See `splitGenres` / `joinGenres`. */
+  genre: z.string().trim().max(300).default(''),
   status: GameStatus.default('backlog'),
   priority: Priority.default('medium'),
   /** Rough length to beat, e.g. from HowLongToBeat. */
@@ -111,6 +113,9 @@ export type ScheduleWithGame = Schedule & {
   gameStatus: GameStatus
   gameCoverUrl: string
 }
+
+/** Result of "Finished early" (POST /games/:id/finish). */
+export type FinishResult = { game: Game; endedPlans: number; removedPlans: number }
 
 /** A planned "Close gaps" move, with the game's title for display. */
 export type GapMoveWithGame = GapMove & { gameTitle: string }
