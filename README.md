@@ -6,8 +6,8 @@ A small personal app to track your game backlog and plan **what** you'll play, *
 
 ## Features
 
-- **Backlog**: games with status (backlog / playing / paused / completed / dropped), priority, platform, genre, estimated length, cover and notes. Sortable, searchable table with status tabs, each game's scheduled From/To dates, and the next free day for planning your next game.
-- **Steam autocomplete**: type a title to get live suggestions from the Steam store. Picking one fills in the cover, genre and platform, and links the Steam page. Every field stays editable, and you can type any name, so unreleased or non-Steam games work too.
+- **Backlog**: games with status (backlog / playing / paused / completed / dropped), priority, platforms and genres (multi-select tags with search, or type your own), estimated length, cover and notes. Sortable, searchable table with status tabs, each game's scheduled From/To dates, and the next free day for planning your next game.
+- **Steam autocomplete**: type a title to get live suggestions from the Steam store. Picking one fills in the cover, genres, platform and (with IGDB keys) hours to beat, and links the Steam page. Every field stays editable, and you can type any name, so unreleased or non-Steam games work too.
 - **Schedules**: "play X for N hours/day from date A to date B, on these weekdays". A game can have several schedules.
   - Live summary while you plan: number of play days and total hours.
   - **Fit to estimate**: sets the end date so the plan covers the hours left to beat the game.
@@ -37,7 +37,7 @@ packages/
 
 ## Getting started
 
-Requires Node 22+ and pnpm.
+Requires Node 22.9+ and pnpm.
 
 ```bash
 pnpm install
@@ -49,6 +49,16 @@ Open http://localhost:5173. The API runs on port 3001, and Vite proxies `/api` t
 **Jump to code:** while the dev server is running, hold **Alt + Shift** (Option + Shift on Mac), hover any element and click it. Your editor opens at that component's source line ([code-inspector-plugin](https://www.npmjs.com/package/code-inspector-plugin), dev only).
 
 The database is created automatically at `apps/server/data/backlog.db`, and migrations run on startup.
+
+### Optional: hours to beat from IGDB
+
+"Hours to beat" can fill itself in from [IGDB](https://www.igdb.com) (free, run by Twitch). It needs a free Twitch developer app:
+
+1. Go to https://dev.twitch.tv/console/apps, log in, and click **Register Your Application**. Use any name, OAuth Redirect URL `http://localhost`, Category **Application Integration**, Client Type **Confidential**.
+2. Open the app, copy the **Client ID**, click **New Secret** and copy the secret.
+3. Copy `apps/server/.env.example` to `apps/server/.env`, paste both values, and restart `pnpm dev`.
+
+Then picking a Steam suggestion fills in IGDB's "normal" time, and **Get from IGDB** under the field shows Rushed / Normal / 100% times to choose from. Without keys the app works the same, with a link to HowLongToBeat instead. `.env` is git-ignored.
 
 ### Looking at the data
 
@@ -80,12 +90,13 @@ pnpm start       # serves the API and the built UI on http://localhost:3001
 
 ## API
 
-| Method               | Path                            | Notes                                                        |
-| -------------------- | ------------------------------- | ------------------------------------------------------------ |
-| GET / POST           | `/api/games`                    | List includes `playedHours`, `scheduledFrom` / `scheduledTo` |
-| GET / PATCH / DELETE | `/api/games/:id`                | GET includes schedules                                       |
-| GET / POST           | `/api/schedules`                | `?from=&to=&gameId=` (overlap filter)                        |
-| PATCH / DELETE       | `/api/schedules/:id`            |                                                              |
-| GET                  | `/api/lookup/search?q=`         | Live Steam search (proxied)                                  |
-| GET                  | `/api/lookup/steam/:appId`      | Steam details: cover, genre, release                         |
-| GET / POST           | `/api/backup/export`, `/import` | JSON backup / restore (replaces all)                         |
+| Method               | Path                                          | Notes                                                        |
+| -------------------- | --------------------------------------------- | ------------------------------------------------------------ |
+| GET / POST           | `/api/games`                                  | List includes `playedHours`, `scheduledFrom` / `scheduledTo` |
+| GET / PATCH / DELETE | `/api/games/:id`                              | GET includes schedules                                       |
+| GET / POST           | `/api/schedules`                              | `?from=&to=&gameId=` (overlap filter)                        |
+| PATCH / DELETE       | `/api/schedules/:id`                          |                                                              |
+| GET                  | `/api/lookup/search?q=`                       | Live Steam search (proxied)                                  |
+| GET                  | `/api/lookup/steam/:appId`                    | Steam details: cover, genres (+ SteamSpy tags), release      |
+| GET                  | `/api/lookup/time-to-beat?steamAppId=&title=` | Hours to beat from IGDB (needs keys, see above)              |
+| GET / POST           | `/api/backup/export`, `/import`               | JSON backup / restore (replaces all)                         |

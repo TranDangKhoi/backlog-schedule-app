@@ -159,12 +159,12 @@ sequenceDiagram
     Q-->>I: show dropdown (thumbnail + name)
 
     U->>I: pick "Hollow Knight: Silksong"
-    I->>I: title, steamAppId, coverUrl = small thumbnail, platform = PC (if empty)
+    I->>I: title, steamAppId, coverUrl = small thumbnail, add "Steam" to platforms
     I->>H: GET /api/lookup/steam/1030300
     H->>S: GET /appdetails?appids=1030300
-    S-->>H: header_image, genres, release_date
+    S-->>H: header_image, genres, release_date (+ user tags from SteamSpy)
     H-->>I: { coverUrl, genre, releaseDate, comingSoon }
-    I->>I: swap in full cover (unless you edited it), genre (if empty)
+    I->>I: swap in full cover (unless you edited it), up to 5 genres (if empty)
     Note over I: toast if the game isn't released yet
 ```
 
@@ -366,12 +366,12 @@ sequenceDiagram
     Q-->>I: hiện dropdown (ảnh nhỏ + tên)
 
     U->>I: chọn "Hollow Knight: Silksong"
-    I->>I: title, steamAppId, coverUrl = ảnh nhỏ, platform = PC (nếu trống)
+    I->>I: title, steamAppId, coverUrl = ảnh nhỏ, thêm "Steam" vào platforms
     I->>H: GET /api/lookup/steam/1030300
     H->>S: GET /appdetails?appids=1030300
-    S-->>H: header_image, genres, release_date
+    S-->>H: header_image, genres, release_date (+ tag người dùng từ SteamSpy)
     H-->>I: { coverUrl, genre, releaseDate, comingSoon }
-    I->>I: thay bằng ảnh bìa lớn (nếu bạn chưa sửa), genre (nếu trống)
+    I->>I: thay bằng ảnh bìa lớn (nếu bạn chưa sửa), tối đa 5 genre (nếu trống)
     Note over I: hiện toast nếu game chưa phát hành
 ```
 
