@@ -288,10 +288,11 @@ export function CalendarPage() {
             // Scheduled days up to today count as played automatically.
             const played = day.date <= today ? day.total : 0
             const hasActive = activeGame != null && day.items.some((s) => s.gameId === activeGame)
-            // Keep the highlighted game visible even when the day is crowded.
-            const items = activeGame
+            // Keep the pinned game visible even when the day is crowded. Only the pinned one:
+            // reordering on hover would move a different chip under the mouse and flicker.
+            const items = focusedGame
               ? day.items.toSorted(
-                  (a, b) => Number(b.gameId === activeGame) - Number(a.gameId === activeGame),
+                  (a, b) => Number(b.gameId === focusedGame) - Number(a.gameId === focusedGame),
                 )
               : day.items
             return (

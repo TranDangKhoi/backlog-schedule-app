@@ -1,15 +1,3 @@
-import { GAME_STATUSES, type GameStatus, type Schedule } from '@backlog/shared'
-import { useQuery } from '@tanstack/react-query'
-import { getRouteApi, Link, useNavigate } from '@tanstack/react-router'
-import {
-  ArrowLeftIcon,
-  CalendarDaysIcon,
-  CalendarPlusIcon,
-  ExternalLinkIcon,
-  PencilIcon,
-  PlusIcon,
-  Trash2Icon,
-} from 'lucide-react'
 import { PageHeader } from '@/components/app-layout'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { GameCover, PriorityLabel } from '@/components/game-badges'
@@ -50,6 +38,18 @@ import {
   todayIso,
 } from '@/lib/schedule'
 import { cn } from '@/lib/utils'
+import { GAME_STATUSES, type GameStatus, type Schedule } from '@backlog/shared'
+import { useQuery } from '@tanstack/react-query'
+import { Link, getRouteApi, useNavigate } from '@tanstack/react-router'
+import {
+  ArrowLeftIcon,
+  CalendarDaysIcon,
+  CalendarPlusIcon,
+  ExternalLinkIcon,
+  PencilIcon,
+  PlusIcon,
+  Trash2Icon,
+} from 'lucide-react'
 
 const route = getRouteApi('/games/$gameId')
 
@@ -160,7 +160,7 @@ export function GameDetailPage() {
                 rel="noreferrer"
                 className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
               >
-                Steam store <ExternalLinkIcon className="size-3.5" />
+                Steam Store <ExternalLinkIcon className="size-3.5" />
               </a>
             )}
           </div>
