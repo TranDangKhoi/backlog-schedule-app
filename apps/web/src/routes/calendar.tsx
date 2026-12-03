@@ -18,9 +18,10 @@ import {
   ChevronRightIcon,
   ExternalLinkIcon,
   PlusIcon,
+  SearchIcon,
   XIcon,
 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { PageHeader } from '@/components/app-layout'
 import { CloseGapsButton } from '@/components/close-gaps-button'
 import { GameCover } from '@/components/game-badges'
@@ -28,13 +29,7 @@ import { ScheduleFormDialog } from '@/components/schedule-form-dialog'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useDialog } from '@/hooks/use-dialog'
 import { useDocumentTitle } from '@/hooks/use-document-title'
@@ -79,6 +74,7 @@ export function CalendarPage() {
   const scheduleDialog = useDialog<string>()
   // Hovering a game (chip or legend) highlights all of its days; clicking pins it (in the URL).
   const [hoveredGame, setHoveredGame] = useState<number | null>(null)
+  const [finderOpen, setFinderOpen] = useState(false)
   const activeGame = hoveredGame ?? focusedGame ?? null
 
   const today = todayIso()
@@ -141,15 +137,31 @@ export function CalendarPage() {
       else if (e.key === 'ArrowRight') shiftMonth(1)
       else if (e.key === 't' || e.key === 'T') goToday()
       else if (e.key === 'Escape') setFocus(undefined)
+      else if (e.key === '/') {
+        e.preventDefault() // don't type the "/" into the search box
+        setFinderOpen(true)
+      }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   })
 
-  // Every game that has a plan, for the "Find a game" picker.
-  const scheduledGames = [
-    ...new Map(allSchedules.map((s) => [s.gameId, s.gameTitle] as const)).entries(),
-  ].toSorted((a, b) => a[1].localeCompare(b[1]))
+  // Every game that has a plan, for the "Find a game" search, with the plan that matters
+  // most right now (the current or next one, else the last one).
+  const plansByGame = new Map<number, ScheduleWithGame[]>()
+  for (const s of allSchedules) plansByGame.set(s.gameId, [...(plansByGame.get(s.gameId) ?? []), s])
+  const scheduledGames = [...plansByGame.values()]
+    .map((plans) => {
+      const sorted = plans.toSorted((a, b) => a.startDate.localeCompare(b.startDate))
+      const plan = sorted.find((p) => p.endDate >= today) ?? sorted.at(-1)!
+      return { id: plan.gameId, title: plan.gameTitle, coverUrl: plan.gameCoverUrl, plan }
+    })
+    // Upcoming/current first (soonest on top), finished games last.
+    .toSorted(
+      (a, b) =>
+        Number(a.plan.endDate < today) - Number(b.plan.endDate < today) ||
+        a.plan.startDate.localeCompare(b.plan.startDate),
+    )
   const focusedPlans = focusedGame
     ? allSchedules
         .filter((s) => s.gameId === focusedGame)
@@ -202,30 +214,25 @@ export function CalendarPage() {
         </Button>
 
         <div className="ml-auto">
-          <Select
-            value={focusedGame ? String(focusedGame) : ''}
-            onValueChange={(v) => jumpToGame(Number(v))}
-            disabled={scheduledGames.length === 0}
-          >
-            <SelectTrigger className="w-56">
-              <SelectValue placeholder="Find a game…" />
-            </SelectTrigger>
-            <SelectContent>
-              {scheduledGames.map(([id, title]) => (
-                <SelectItem key={id} value={String(id)}>
-                  <span className={cn('size-2 shrink-0 rounded-full', gameColor(id))} />
-                  {title}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <GameFinder
+            games={scheduledGames}
+            selected={focusedGame}
+            today={today}
+            open={finderOpen}
+            onOpenChange={setFinderOpen}
+            onPick={jumpToGame}
+          />
         </div>
       </div>
 
       {/* Highlighted game: every plan it has, each one a jump link. */}
       {focusedPlans.length > 0 && (
         <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border bg-muted/40 px-3 py-2 text-sm">
-          <span className={cn('size-2.5 rounded-full', gameColor(focusedGame!))} />
+          <GameThumb
+            gameId={focusedGame!}
+            url={focusedPlans[0]!.gameCoverUrl}
+            className="h-6 w-12"
+          />
           <Link
             to="/games/$gameId"
             params={{ gameId: focusedGame! }}
@@ -417,15 +424,7 @@ export function CalendarPage() {
                     aria-pressed={pinned}
                     title={pinned ? 'Clear highlight' : 'Highlight on the calendar'}
                   >
-                    <div className="relative">
-                      <GameCover url={s.gameCoverUrl} title={s.gameTitle} className="size-11" />
-                      <span
-                        className={cn(
-                          'absolute -right-0.5 -bottom-0.5 size-3 rounded-full ring-2 ring-background',
-                          gameColor(s.gameId),
-                        )}
-                      />
-                    </div>
+                    <GameCover url={s.gameCoverUrl} title={s.gameTitle} className="h-11 w-20" />
                     <div className="min-w-0">
                       <p className="truncate text-sm font-medium">{s.gameTitle}</p>
                       <p className="truncate text-xs text-muted-foreground">
@@ -451,8 +450,9 @@ export function CalendarPage() {
       </section>
 
       <p className="mt-4 text-xs text-muted-foreground">
-        Hover a game to see all its days; click it to keep it highlighted. Use ← / → to change month
-        and T for today. Days in red go over your daily budget of {formatHours(budget)} (
+        Hover a game to see all its days; click it to keep it highlighted. Press / to search, ← / →
+        to change month and T for today. Days in red go over your daily budget of{' '}
+        {formatHours(budget)} (
         <Link to="/settings" className="underline">
           Settings
         </Link>
@@ -492,7 +492,7 @@ function PlanChip({
       onMouseEnter={() => onHover(s.gameId)}
       onMouseLeave={() => onHover(null)}
     >
-      <span className={cn('size-2 shrink-0 rounded-full', gameColor(s.gameId))} />
+      <GameThumb gameId={s.gameId} url={s.gameCoverUrl} className="h-3.5 w-6" />
       <span className="truncate">{s.gameTitle}</span>
       <span className="ml-auto shrink-0 text-muted-foreground">
         {marker ? (
@@ -565,6 +565,173 @@ function MonthPicker({ value, onChange }: { value: Date; onChange: (month: strin
               </Button>
             )
           })}
+        </div>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+/** Small cover thumbnail; falls back to the game's color when there's no cover. */
+function GameThumb({
+  gameId,
+  url,
+  className,
+}: {
+  gameId: number
+  url: string
+  className?: string
+}) {
+  return url ? (
+    <img
+      src={url}
+      alt=""
+      loading="lazy"
+      className={cn('shrink-0 rounded-sm object-cover', className)}
+    />
+  ) : (
+    <span className={cn('shrink-0 rounded-sm', gameColor(gameId), className)} />
+  )
+}
+
+type FinderGame = {
+  id: number
+  title: string
+  coverUrl: string
+  plan: { startDate: string; endDate: string }
+}
+
+/** "Hollow Knight: Silksong" -> "hollowknightsilksong", so punctuation/spacing don't matter. */
+const normalize = (text: string) =>
+  text
+    .normalize('NFD')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '')
+
+/** Search box for scheduled games. Picking one jumps to its plan and highlights it. */
+function GameFinder({
+  games,
+  selected,
+  today,
+  open,
+  onOpenChange,
+  onPick,
+}: {
+  games: FinderGame[]
+  selected: number | undefined
+  today: string
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onPick: (gameId: number) => void
+}) {
+  const [query, setQuery] = useState('')
+  const [index, setIndex] = useState(0)
+  const listRef = useRef<HTMLDivElement>(null)
+
+  const q = normalize(query)
+  const results = q ? games.filter((g) => normalize(g.title).includes(q)) : games
+  const current = games.find((g) => g.id === selected)
+
+  const pick = (g: FinderGame) => {
+    onPick(g.id)
+    onOpenChange(false)
+  }
+  const move = (delta: number) => {
+    if (!results.length) return
+    const next = (index + delta + results.length) % results.length
+    setIndex(next)
+    listRef.current?.children[next]?.scrollIntoView({ block: 'nearest' })
+  }
+
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(o) => {
+        onOpenChange(o)
+        if (o) {
+          setQuery('')
+          setIndex(0)
+        }
+      }}
+    >
+      <PopoverTrigger asChild>
+        <Button
+          variant="outline"
+          className="w-72 justify-start font-normal"
+          disabled={games.length === 0}
+          title="Find a game (/)"
+        >
+          {current ? (
+            <>
+              <GameThumb gameId={current.id} url={current.coverUrl} className="h-5 w-10" />
+              <span className="truncate">{current.title}</span>
+            </>
+          ) : (
+            <>
+              <SearchIcon />
+              <span className="text-muted-foreground">Find a game…</span>
+            </>
+          )}
+          <kbd className="ml-auto rounded border px-1.5 font-mono text-[10px] text-muted-foreground">
+            /
+          </kbd>
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="w-96 gap-0 p-0" align="end">
+        <div className="flex items-center gap-2 border-b px-3">
+          <SearchIcon className="size-4 shrink-0 text-muted-foreground" />
+          <Input
+            autoFocus
+            value={query}
+            placeholder="Search your scheduled games…"
+            className="h-10 border-0 bg-transparent px-0 shadow-none focus-visible:ring-0 dark:bg-transparent"
+            onChange={(e) => {
+              setQuery(e.target.value)
+              setIndex(0)
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowDown') {
+                e.preventDefault()
+                move(1)
+              } else if (e.key === 'ArrowUp') {
+                e.preventDefault()
+                move(-1)
+              } else if (e.key === 'Enter' && results[index]) {
+                e.preventDefault()
+                pick(results[index])
+              }
+            }}
+          />
+        </div>
+        <div ref={listRef} role="listbox" className="max-h-96 overflow-y-auto p-1.5">
+          {results.length === 0 && (
+            <p className="px-2 py-6 text-center text-sm text-muted-foreground">
+              No scheduled game matches “{query}”.
+            </p>
+          )}
+          {results.map((g, i) => (
+            <button
+              key={g.id}
+              type="button"
+              role="option"
+              aria-selected={i === index}
+              className={cn(
+                'flex w-full items-center gap-3 rounded-md px-2 py-1.5 text-left',
+                i === index && 'bg-muted',
+              )}
+              onMouseMove={() => setIndex(i)}
+              onClick={() => pick(g)}
+            >
+              <GameCover url={g.coverUrl} title={g.title} className="h-9 w-[4.25rem] rounded" />
+              <div className="min-w-0 flex-1">
+                <p className={cn('truncate text-sm', g.id === selected && 'font-medium')}>
+                  {g.title}
+                </p>
+                <p className="truncate text-xs text-muted-foreground">
+                  {formatRange(g.plan)} · {phaseLabel(g.plan, today)}
+                </p>
+              </div>
+            </button>
+          ))}
         </div>
       </PopoverContent>
     </Popover>
