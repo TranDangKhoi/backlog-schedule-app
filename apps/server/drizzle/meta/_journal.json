@@ -1,0 +1,27 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1796267521212,
+      "tag": "0000_premium_dark_beast",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1796268367202,
+      "tag": "0001_minor_zzzax",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1796270078749,
+      "tag": "0002_magical_thaddeus_ross",
+      "breakpoints": true
+    }
+  ]
+}
