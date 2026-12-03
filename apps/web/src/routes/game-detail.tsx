@@ -1,0 +1,312 @@
+import { GAME_STATUSES, type GameStatus, type Schedule } from '@backlog/shared'
+import { useQuery } from '@tanstack/react-query'
+import { getRouteApi, Link, useNavigate } from '@tanstack/react-router'
+import {
+  ArrowLeftIcon,
+  CalendarDaysIcon,
+  CalendarPlusIcon,
+  ExternalLinkIcon,
+  PencilIcon,
+  PlusIcon,
+  Trash2Icon,
+} from 'lucide-react'
+import { PageHeader } from '@/components/app-layout'
+import { ConfirmDialog } from '@/components/confirm-dialog'
+import { GameCover, PriorityLabel } from '@/components/game-badges'
+import { GameFormDialog } from '@/components/game-form-dialog'
+import { ScheduleFormDialog } from '@/components/schedule-form-dialog'
+import { GameDetailSkeleton } from '@/components/skeletons'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card'
+import { Progress } from '@/components/ui/progress'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { useDialog } from '@/hooks/use-dialog'
+import { useDocumentTitle } from '@/hooks/use-document-title'
+import { STATUS_META, gameColor } from '@/lib/game-meta'
+import { gameQueries, useDeleteGame, useDeleteSchedule, useUpdateGame } from '@/lib/queries'
+import {
+  WEEKDAY_LABELS,
+  formatDay,
+  formatHours,
+  progressPercent,
+  projectFinishDate,
+  remainingHours,
+  scheduleTotals,
+  shiftIso,
+  todayIso,
+} from '@/lib/schedule'
+import { cn } from '@/lib/utils'
+
+const route = getRouteApi('/games/$gameId')
+
+export function GameDetailPage() {
+  const { gameId } = route.useParams()
+  const navigate = useNavigate()
+  const { data: game, isPending, isError } = useQuery(gameQueries.detail(gameId))
+  const updateGame = useUpdateGame()
+  const deleteGame = useDeleteGame()
+  const deleteSchedule = useDeleteSchedule()
+
+  const editDialog = useDialog()
+  const scheduleDialog = useDialog<Schedule | undefined>()
+  useDocumentTitle(isPending ? undefined : (game?.title ?? 'Game not found'))
+
+  if (isPending) return <GameDetailSkeleton />
+  if (isError || !game)
+    return (
+      <div className="grid justify-items-start gap-3">
+        <p>Game not found.</p>
+        <Button variant="outline" asChild>
+          <Link to="/games">Back to backlog</Link>
+        </Button>
+      </div>
+    )
+
+  const today = todayIso()
+  const pct = progressPercent(game)
+  const remaining = remainingHours(game)
+  const finish = remaining != null ? projectFinishDate(remaining, game.schedules) : null
+  // Hours still to come (today already counts as played).
+  const tomorrow = shiftIso(today, 1)
+  const futurePlanned = game.schedules
+    .filter((s) => s.endDate >= tomorrow)
+    .reduce(
+      (sum, s) =>
+        sum +
+        scheduleTotals({ ...s, startDate: s.startDate > tomorrow ? s.startDate : tomorrow }).hours,
+      0,
+    )
+
+  return (
+    <>
+      <Button variant="ghost" size="sm" className="mb-2 -ml-2" asChild>
+        <Link to="/games">
+          <ArrowLeftIcon /> Backlog
+        </Link>
+      </Button>
+
+      <div className="mb-6 flex flex-wrap items-start gap-4">
+        <GameCover url={game.coverUrl} title={game.title} className="h-24 w-52 rounded-lg" />
+        <div className="min-w-0 flex-1">
+          <PageHeader
+            title={game.title}
+            description={[game.platform, game.genre].filter(Boolean).join(' · ') || undefined}
+          >
+            <Button variant="outline" onClick={() => scheduleDialog.show(undefined)}>
+              <CalendarPlusIcon /> Schedule
+            </Button>
+            <Button
+              variant="outline"
+              size="icon"
+              aria-label="Edit"
+              onClick={() => editDialog.show(true)}
+            >
+              <PencilIcon />
+            </Button>
+            <ConfirmDialog
+              title={`Delete ${game.title}?`}
+              description="This also deletes its schedules. This can't be undone."
+              onConfirm={() =>
+                deleteGame.mutate(game.id, { onSuccess: () => navigate({ to: '/games' }) })
+              }
+            >
+              <Button variant="destructive" size="icon" aria-label="Delete">
+                <Trash2Icon />
+              </Button>
+            </ConfirmDialog>
+          </PageHeader>
+          <div className="-mt-3 flex flex-wrap items-center gap-3">
+            <Select
+              value={game.status}
+              onValueChange={(v) =>
+                updateGame.mutate({ id: game.id, data: { status: v as GameStatus } })
+              }
+            >
+              <SelectTrigger
+                size="sm"
+                className={cn('w-36 border-transparent', STATUS_META[game.status].className)}
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {GAME_STATUSES.map((s) => (
+                  <SelectItem key={s} value={s}>
+                    {STATUS_META[s].label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <span className="text-sm text-muted-foreground">
+              Priority: <PriorityLabel priority={game.priority} />
+            </span>
+            {game.steamAppId && (
+              <a
+                href={`https://store.steampowered.com/app/${game.steamAppId}`}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+              >
+                Steam store <ExternalLinkIcon className="size-3.5" />
+              </a>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-3">
+        <Card>
+          <CardHeader>
+            <CardTitle>Progress</CardTitle>
+            <CardDescription>
+              {formatHours(game.playedHours)} played
+              {game.estimatedHours != null && ` of ~${formatHours(game.estimatedHours)}`}
+              <span className="block text-xs">Counted from your schedules, through today</span>
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="grid gap-3 text-sm">
+            {pct != null && (
+              <div className="grid gap-1">
+                <Progress value={pct} />
+                <span className="text-xs text-muted-foreground">{pct}%</span>
+              </div>
+            )}
+            <dl className="grid grid-cols-2 gap-y-2">
+              <dt className="text-muted-foreground">Remaining</dt>
+              <dd className="text-right">{remaining == null ? '—' : formatHours(remaining)}</dd>
+              <dt className="text-muted-foreground">Scheduled ahead</dt>
+              <dd className="text-right">{formatHours(futurePlanned)}</dd>
+              <dt className="text-muted-foreground">Projected finish</dt>
+              <dd className="text-right">
+                {remaining == null
+                  ? 'Add an estimate'
+                  : remaining === 0
+                    ? 'Estimate reached'
+                    : finish
+                      ? formatDay(finish, 'MMM d, yyyy')
+                      : 'Not enough scheduled'}
+              </dd>
+            </dl>
+            {remaining != null && remaining > 0 && !finish && (
+              <Button variant="outline" size="sm" onClick={() => scheduleDialog.show(undefined)}>
+                <CalendarPlusIcon /> Schedule the remaining{' '}
+                {formatHours(Math.max(0, remaining - futurePlanned))}
+              </Button>
+            )}
+            {game.status !== 'completed' && remaining === 0 && (
+              <Button
+                size="sm"
+                onClick={() => updateGame.mutate({ id: game.id, data: { status: 'completed' } })}
+              >
+                Mark as completed
+              </Button>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card className="lg:col-span-2">
+          <CardHeader>
+            <CardTitle>Schedule</CardTitle>
+            <CardDescription>When you plan to play this game</CardDescription>
+            <CardAction>
+              <Button size="sm" variant="outline" onClick={() => scheduleDialog.show(undefined)}>
+                <PlusIcon /> Add
+              </Button>
+            </CardAction>
+          </CardHeader>
+          <CardContent className="grid gap-2">
+            {game.schedules.length === 0 && (
+              <p className="text-sm text-muted-foreground">Not scheduled yet.</p>
+            )}
+            {game.schedules.map((s) => {
+              const totals = scheduleTotals(s)
+              const phase = s.endDate < today ? 'Past' : s.startDate > today ? 'Upcoming' : 'Active'
+              return (
+                <div key={s.id} className="flex items-center gap-3 rounded-lg border p-3">
+                  <div className={cn('h-10 w-1 rounded-full', gameColor(game.id))} />
+                  <div className="min-w-0 flex-1">
+                    <p className="font-medium">
+                      {formatDay(s.startDate, 'MMM d')} – {formatDay(s.endDate, 'MMM d, yyyy')}
+                      <Badge
+                        variant={phase === 'Active' ? 'default' : 'secondary'}
+                        className="ml-2"
+                      >
+                        {phase}
+                      </Badge>
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {formatHours(s.hoursPerDay)}/day ·{' '}
+                      {s.weekdays.length === 7
+                        ? 'every day'
+                        : s.weekdays.map((d) => WEEKDAY_LABELS[d]).join(', ')}{' '}
+                      · {totals.days} days, {formatHours(totals.hours)} total
+                    </p>
+                    {s.note && <p className="mt-1 text-sm">{s.note}</p>}
+                  </div>
+                  <Button variant="ghost" size="icon-sm" aria-label="View in calendar" asChild>
+                    <Link
+                      to="/calendar"
+                      search={{ month: s.startDate.slice(0, 7), game: game.id }}
+                      title="View in calendar"
+                    >
+                      <CalendarDaysIcon />
+                    </Link>
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="Edit schedule"
+                    onClick={() => scheduleDialog.show(s)}
+                  >
+                    <PencilIcon />
+                  </Button>
+                  <ConfirmDialog
+                    title="Remove this schedule?"
+                    onConfirm={() => deleteSchedule.mutate(s.id)}
+                  >
+                    <Button variant="ghost" size="icon-sm" aria-label="Delete schedule">
+                      <Trash2Icon />
+                    </Button>
+                  </ConfirmDialog>
+                </div>
+              )
+            })}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Notes</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {game.notes ? (
+              <p className="text-sm whitespace-pre-wrap">{game.notes}</p>
+            ) : (
+              <p className="text-sm text-muted-foreground">No notes.</p>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
+      <GameFormDialog {...editDialog.props} game={game} />
+      <ScheduleFormDialog
+        {...scheduleDialog.props}
+        gameId={game.id}
+        schedule={scheduleDialog.data}
+      />
+    </>
+  )
+}

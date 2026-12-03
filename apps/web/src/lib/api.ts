@@ -1,0 +1,87 @@
+import type {
+  BackupFile,
+  Game,
+  GameDetail,
+  GapMoveWithGame,
+  GameLookupDetails,
+  GameSuggestion,
+  GameInput,
+  GameUpdate,
+  GameWithStats,
+  Schedule,
+  ScheduleInput,
+  ScheduleUpdate,
+  ScheduleWithGame,
+} from '@backlog/shared'
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly issues?: Record<string, string[]>,
+  ) {
+    super(message)
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit & { json?: unknown }): Promise<T> {
+  const { json, ...rest } = init ?? {}
+  const res = await fetch(`/api${path}`, {
+    ...rest,
+    headers: json !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+    body: json !== undefined ? JSON.stringify(json) : rest.body,
+  })
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as {
+      error?: string
+      issues?: Record<string, string[]>
+    }
+    const firstIssue = body.issues && Object.values(body.issues).flat()[0]
+    throw new ApiError(firstIssue ?? body.error ?? res.statusText, res.status, body.issues)
+  }
+  return res.status === 204 ? (undefined as T) : ((await res.json()) as T)
+}
+
+const qs = (params: Record<string, string | number | undefined>) => {
+  const s = new URLSearchParams()
+  for (const [k, v] of Object.entries(params)) if (v !== undefined) s.set(k, String(v))
+  const str = s.toString()
+  return str ? `?${str}` : ''
+}
+
+export type RangeParams = { from?: string; to?: string; gameId?: number }
+
+export const api = {
+  games: {
+    list: () => request<GameWithStats[]>('/games'),
+    get: (id: number) => request<GameDetail>(`/games/${id}`),
+    create: (data: GameInput) => request<Game>('/games', { method: 'POST', json: data }),
+    update: (id: number, data: GameUpdate) =>
+      request<Game>(`/games/${id}`, { method: 'PATCH', json: data }),
+    remove: (id: number) => request<void>(`/games/${id}`, { method: 'DELETE' }),
+  },
+  schedules: {
+    list: (params: RangeParams = {}) => request<ScheduleWithGame[]>(`/schedules${qs(params)}`),
+    create: (data: ScheduleInput) =>
+      request<Schedule>('/schedules', { method: 'POST', json: data }),
+    update: (id: number, data: ScheduleUpdate) =>
+      request<Schedule>(`/schedules/${id}`, { method: 'PATCH', json: data }),
+    remove: (id: number) => request<void>(`/schedules/${id}`, { method: 'DELETE' }),
+    /** Preview of what "Close gaps" would move. */
+    gaps: () => request<GapMoveWithGame[]>('/schedules/gaps'),
+    closeGaps: () => request<GapMoveWithGame[]>('/schedules/close-gaps', { method: 'POST' }),
+  },
+  lookup: {
+    search: (q: string, signal?: AbortSignal) =>
+      request<GameSuggestion[]>(`/lookup/search${qs({ q })}`, { signal }),
+    steam: (appId: number) => request<GameLookupDetails>(`/lookup/steam/${appId}`),
+  },
+  backup: {
+    exportUrl: '/api/backup/export',
+    import: (data: BackupFile) =>
+      request<{ games: number; schedules: number }>('/backup/import', {
+        method: 'POST',
+        json: data,
+      }),
+  },
+}
