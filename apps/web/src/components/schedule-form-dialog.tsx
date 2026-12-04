@@ -10,7 +10,13 @@ import {
 } from '@backlog/shared'
 import { useForm } from '@tanstack/react-form'
 import { useQuery } from '@tanstack/react-query'
-import { AlertTriangleIcon, CalendarX2Icon, SparklesIcon, WandSparklesIcon } from 'lucide-react'
+import {
+  AlertTriangleIcon,
+  CalendarX2Icon,
+  CheckIcon,
+  SparklesIcon,
+  WandSparklesIcon,
+} from 'lucide-react'
 import type { ReactNode } from 'react'
 import { blockNonNumericKeys, Field, errorText, numberOrNull } from '@/components/field'
 import { Button } from '@/components/ui/button'
@@ -38,7 +44,6 @@ import {
   findOverbookedDays,
   formatDay,
   formatHours,
-  remainingHours,
   scheduleTotals,
   shiftIso,
   suggestEndDate,
@@ -323,11 +328,17 @@ export function ScheduleForm({
 
           const totals = scheduleTotals(plan)
           const game = games.find((g) => g.id === values.gameId)
-          const remaining = game ? remainingHours(game) : null
-          const fitEnd =
-            remaining != null && remaining > 0
-              ? suggestEndDate(plan.startDate, plan.hoursPerDay, plan.weekdays, remaining)
-              : null
+          // Hours this plan should cover: the estimate minus everything the game's *other* plans
+          // add up to (played and still planned). Counted from this plan's own start, so it works
+          // for a new plan and for editing one that's already running.
+          const otherPlansHours = allSchedules
+            .filter((s) => s.gameId === values.gameId && s.id !== schedule?.id)
+            .reduce((sum, s) => sum + scheduleTotals(s).hours, 0)
+          const needed =
+            game?.estimatedHours != null ? Math.max(0, game.estimatedHours - otherPlansHours) : null
+          const fitEnd = needed
+            ? suggestEndDate(plan.startDate, plan.hoursPerDay, plan.weekdays, needed)
+            : null
           const others = allSchedules.filter((s) => s.id !== schedule?.id)
           const overbooked = findOverbookedDays(plan, others, budget)
           // Other plans on the same dates (finished/dropped games don't count).
@@ -351,24 +362,39 @@ export function ScheduleForm({
               <p>
                 <span className="font-medium">{totals.days} play days</span> ·{' '}
                 <span className="font-medium">{formatHours(totals.hours)}</span> total
-                {remaining != null && (
+                {needed != null && needed > 0 && (
                   <span className="text-muted-foreground">
                     {' '}
-                    (≈{formatHours(remaining)} left to beat {game?.title})
+                    (≈{formatHours(needed)} needed to beat {game?.title})
                   </span>
                 )}
               </p>
-              {fitEnd && fitEnd !== plan.endDate && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="justify-self-start"
-                  onClick={() => form.setFieldValue('endDate', fitEnd)}
-                >
-                  <SparklesIcon /> Fit to estimate: end on {formatDay(fitEnd)}
-                </Button>
-              )}
+              {/* Fit to estimate, or why it isn't offered (instead of silently hiding it). */}
+              {game &&
+                (game.estimatedHours == null ? (
+                  <p className="text-xs text-muted-foreground">
+                    Set "Hours to beat" on {game.title} to get a "Fit to estimate" end date.
+                  </p>
+                ) : needed === 0 ? (
+                  <p className="text-xs text-muted-foreground">
+                    {game.title}'s other plans already cover its ≈{formatHours(game.estimatedHours)}{' '}
+                    estimate.
+                  </p>
+                ) : fitEnd === plan.endDate ? (
+                  <p className="flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400">
+                    <CheckIcon className="size-3.5" /> Ends right when you'd beat {game.title}.
+                  </p>
+                ) : fitEnd ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="justify-self-start"
+                    onClick={() => form.setFieldValue('endDate', fitEnd)}
+                  >
+                    <SparklesIcon /> Fit to estimate: end on {formatDay(fitEnd)}
+                  </Button>
+                ) : null)}
               {clashes.length > 0 && (
                 <div className="grid gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 p-2.5">
                   <p className="flex items-start gap-2 text-amber-700 dark:text-amber-400">
