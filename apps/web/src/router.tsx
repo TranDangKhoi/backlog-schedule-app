@@ -2,11 +2,15 @@ import { GameStatus } from '@backlog/shared'
 import { createRootRoute, createRoute, createRouter } from '@tanstack/react-router'
 import { z } from 'zod'
 import { AppLayout, NotFound } from '@/components/app-layout'
+import { gameQueries, scheduleQueries } from '@/lib/queries'
+import { queryClient } from '@/lib/query-client'
+import { calendarRange } from '@/lib/schedule'
 import { CalendarPage } from '@/routes/calendar'
 import { DashboardPage } from '@/routes/dashboard'
 import { GameDetailPage } from '@/routes/game-detail'
 import { GamesPage } from '@/routes/games'
 import { SettingsPage } from '@/routes/settings'
+import { useSettings } from '@/store/settings'
 
 /**
  * All routes in one file (code-based routing) — easy to see the whole app at a glance.
@@ -14,9 +18,20 @@ import { SettingsPage } from '@/routes/settings'
  */
 const rootRoute = createRootRoute({ component: AppLayout, notFoundComponent: NotFound })
 
+/**
+ * Prefetching: each route's loader starts fetching the data its page needs. Links preload on
+ * hover/focus (`defaultPreload: 'intent'`), so by the time you click, the data is usually in
+ * the TanStack Query cache. Loaders don't await it (`void`): pages still render right away and
+ * show their skeletons if the data isn't there yet. Cached data that's still fresh isn't refetched.
+ */
+
 const dashboardRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
+  loader: () => {
+    void queryClient.prefetchQuery(gameQueries.list())
+    void queryClient.prefetchQuery(scheduleQueries.list())
+  },
   component: DashboardPage,
 })
 
@@ -27,6 +42,10 @@ const gamesRoute = createRoute({
     q: z.string().optional().catch(undefined),
     status: GameStatus.optional().catch(undefined),
   }),
+  loader: () => {
+    void queryClient.prefetchQuery(gameQueries.list())
+    void queryClient.prefetchQuery(scheduleQueries.gaps())
+  },
   component: GamesPage,
 })
 
@@ -36,6 +55,9 @@ const gameDetailRoute = createRoute({
   params: {
     parse: (p) => ({ gameId: z.coerce.number().int().positive().parse(p.gameId) }),
     stringify: (p) => ({ gameId: String(p.gameId) }),
+  },
+  loader: ({ params }) => {
+    void queryClient.prefetchQuery(gameQueries.detail(params.gameId))
   },
   component: GameDetailPage,
 })
@@ -52,6 +74,13 @@ const calendarRoute = createRoute({
     /** Highlight one game's plans across the calendar. */
     game: z.coerce.number().int().positive().optional().catch(undefined),
   }),
+  loaderDeps: ({ search }) => ({ month: search.month }),
+  loader: ({ deps }) => {
+    const { from, to } = calendarRange(deps.month, useSettings.getState().weekStartsOn)
+    void queryClient.prefetchQuery(scheduleQueries.list({ from, to }))
+    void queryClient.prefetchQuery(scheduleQueries.list())
+    void queryClient.prefetchQuery(scheduleQueries.gaps())
+  },
   component: CalendarPage,
 })
 
@@ -69,7 +98,12 @@ const routeTree = rootRoute.addChildren([
   settingsRoute,
 ])
 
-export const router = createRouter({ routeTree, defaultPreload: 'intent' })
+export const router = createRouter({
+  routeTree,
+  defaultPreload: 'intent',
+  // Always run loaders on preload; TanStack Query decides whether a refetch is needed.
+  defaultPreloadStaleTime: 0,
+})
 
 declare module '@tanstack/react-router' {
   interface Register {

@@ -3,11 +3,15 @@ import {
   MAX_PLAN_DATE,
   MIN_PLAN_DATE,
   PlanDate,
+  countPlayDays,
+  findFreeSlot,
+  overlapping,
   type Schedule,
 } from '@backlog/shared'
 import { useForm } from '@tanstack/react-form'
 import { useQuery } from '@tanstack/react-query'
-import { AlertTriangleIcon, SparklesIcon } from 'lucide-react'
+import { AlertTriangleIcon, CalendarX2Icon, SparklesIcon, WandSparklesIcon } from 'lucide-react'
+import type { ReactNode } from 'react'
 import { blockNonNumericKeys, Field, errorText, numberOrNull } from '@/components/field'
 import { Button } from '@/components/ui/button'
 import {
@@ -53,6 +57,19 @@ type Props = {
   startDate?: string
 }
 
+type FormOnlyProps = {
+  onDone: () => void
+  /**
+   * For a game that isn't saved yet (the "Add game" dialog): called on submit to create the
+   * game first. Returns its id, or null if the game's details aren't valid yet.
+   */
+  createGame?: () => Promise<number | null>
+  /** Title of the not-yet-saved game, for the description. */
+  newGameTitle?: string
+  /** Extra button(s) at the start of the footer, e.g. "Back". */
+  footerStart?: ReactNode
+}
+
 export function ScheduleFormDialog({ open, onOpenChange, ...rest }: Props) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -71,7 +88,10 @@ export function ScheduleForm({
   gameId,
   startDate,
   onDone,
-}: Omit<Props, 'open' | 'onOpenChange'> & { onDone: () => void }) {
+  createGame,
+  newGameTitle,
+  footerStart,
+}: Omit<Props, 'open' | 'onOpenChange'> & FormOnlyProps) {
   const save = useSaveSchedule()
   const budget = useSettings((s) => s.dailyBudget)
   const { data: games = [] } = useQuery(gameQueries.list())
@@ -94,9 +114,11 @@ export function ScheduleForm({
       note: schedule?.note ?? '',
     },
     onSubmit: async ({ value }) => {
+      const targetGameId = createGame ? await createGame() : value.gameId
+      if (!targetGameId) return // the new game's details need fixing first
       await save.mutateAsync({
         id: schedule?.id,
-        data: { ...value, hoursPerDay: value.hoursPerDay ?? 0 },
+        data: { ...value, gameId: targetGameId, hoursPerDay: value.hoursPerDay ?? 0 },
       })
       setLastScheduleStart(value.startDate) // remembered only once the save succeeded
       onDone()
@@ -116,13 +138,13 @@ export function ScheduleForm({
       <DialogHeader>
         <DialogTitle>{schedule ? 'Edit schedule' : 'Schedule a game'}</DialogTitle>
         <DialogDescription>
-          {lockedGame
-            ? `Plan when you'll play ${lockedGame.title}.`
+          {lockedGame || newGameTitle
+            ? `Plan when you'll play ${lockedGame?.title ?? newGameTitle}.`
             : 'Plan when and how much to play.'}
         </DialogDescription>
       </DialogHeader>
 
-      {!lockedGameId && (
+      {!lockedGameId && !createGame && (
         <form.Field
           name="gameId"
           validators={{ onSubmit: ({ value }) => (value ? undefined : 'Pick a game') }}
@@ -308,6 +330,21 @@ export function ScheduleForm({
               : null
           const others = allSchedules.filter((s) => s.id !== schedule?.id)
           const overbooked = findOverbookedDays(plan, others, budget)
+          // Other plans on the same dates (finished/dropped games don't count).
+          const active = others.filter(
+            (s) => s.gameStatus !== 'completed' && s.gameStatus !== 'dropped',
+          )
+          const clashes = overlapping(active, plan).toSorted((a, b) =>
+            a.startDate.localeCompare(b.startDate),
+          )
+          const freeSlot = clashes.length
+            ? findFreeSlot(
+                active,
+                plan.startDate,
+                plan.weekdays,
+                countPlayDays(plan.startDate, plan.endDate, plan.weekdays),
+              )
+            : null
 
           return (
             <div className="grid gap-2 rounded-lg border bg-muted/40 p-3 text-sm">
@@ -332,6 +369,41 @@ export function ScheduleForm({
                   <SparklesIcon /> Fit to estimate: end on {formatDay(fitEnd)}
                 </Button>
               )}
+              {clashes.length > 0 && (
+                <div className="grid gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 p-2.5">
+                  <p className="flex items-start gap-2 text-amber-700 dark:text-amber-400">
+                    <CalendarX2Icon className="mt-0.5 size-4 shrink-0" />
+                    <span>
+                      Overlaps with{' '}
+                      {clashes.slice(0, 2).map((c, i) => (
+                        <span key={c.id}>
+                          {i > 0 && ' and '}
+                          <span className="font-medium">{c.gameTitle}</span> (
+                          {formatDay(c.startDate, 'MMM d')} – {formatDay(c.endDate, 'MMM d')})
+                        </span>
+                      ))}
+                      {clashes.length > 2 && ` and ${clashes.length - 2} more`}. Fine if you're
+                      playing them side by side.
+                    </span>
+                  </p>
+                  {freeSlot && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="justify-self-start"
+                      onClick={() => {
+                        form.setFieldValue('startDate', freeSlot.startDate)
+                        form.setFieldValue('endDate', freeSlot.endDate)
+                      }}
+                    >
+                      <WandSparklesIcon /> Move to next free slot:{' '}
+                      {formatDay(freeSlot.startDate, 'MMM d')} –{' '}
+                      {formatDay(freeSlot.endDate, 'MMM d')}
+                    </Button>
+                  )}
+                </div>
+              )}
               {overbooked.length > 0 && (
                 <p className="flex items-start gap-2 text-amber-700 dark:text-amber-400">
                   <AlertTriangleIcon className="mt-0.5 size-4 shrink-0" />
@@ -348,13 +420,20 @@ export function ScheduleForm({
       </form.Subscribe>
 
       <DialogFooter>
+        {footerStart}
         <Button type="button" variant="outline" onClick={onDone}>
           Cancel
         </Button>
         <form.Subscribe selector={(s) => [s.canSubmit, s.isSubmitting] as const}>
           {([canSubmit, isSubmitting]) => (
             <Button type="submit" disabled={!canSubmit || isSubmitting}>
-              {isSubmitting ? 'Saving…' : schedule ? 'Save changes' : 'Add to schedule'}
+              {isSubmitting
+                ? 'Saving…'
+                : schedule
+                  ? 'Save changes'
+                  : createGame
+                    ? 'Add game & schedule'
+                    : 'Add to schedule'}
             </Button>
           )}
         </form.Subscribe>

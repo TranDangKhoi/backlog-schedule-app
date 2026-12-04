@@ -2,7 +2,6 @@ import { PageHeader } from '@/components/app-layout'
 import { GameCover, PriorityLabel, StatusBadge } from '@/components/game-badges'
 import { CloseGapsButton } from '@/components/close-gaps-button'
 import { GameDialog } from '@/components/game-dialog'
-import { GameFormDialog } from '@/components/game-form-dialog'
 import { TableRowsSkeleton } from '@/components/skeletons'
 import {
   AlertDialog,
@@ -370,7 +369,8 @@ export function GamesPage() {
         </Table>
       </Card>
 
-      <GameFormDialog
+      {/* Adding a game: same tabs, so you can schedule it before saving. */}
+      <GameDialog
         open={dialog.open && action?.kind === 'add'}
         onOpenChange={(o) => !o && close()}
       />

@@ -3,7 +3,16 @@
  * All dates are `YYYY-MM-DD` strings, which also sort/compare correctly as plain strings.
  */
 import type { GameWithStats, Schedule } from '@backlog/shared'
-import { addDays, differenceInCalendarDays, format, parseISO } from 'date-fns'
+import {
+  addDays,
+  differenceInCalendarDays,
+  endOfMonth,
+  endOfWeek,
+  format,
+  parseISO,
+  startOfMonth,
+  startOfWeek,
+} from 'date-fns'
 
 export const toIso = (d: Date) => format(d, 'yyyy-MM-dd')
 export const todayIso = () => toIso(new Date())
@@ -116,4 +125,17 @@ export function describeWeekdays(weekdays: number[]) {
   if (key === '1,2,3,4,5') return 'weekdays'
   if (key === '0,6') return 'weekends'
   return weekdays.map((d) => WEEKDAY_LABELS[d]).join(', ')
+}
+
+/**
+ * The calendar page for a month (`yyyy-MM`, default this month): it shows whole weeks,
+ * so it starts/ends a few days outside the month. Shared by the page and its prefetching.
+ */
+export function calendarRange(month: string | undefined, weekStartsOn: 0 | 1) {
+  const monthStart = month ? parseISO(`${month}-01`) : startOfMonth(new Date())
+  return {
+    monthStart,
+    from: toIso(startOfWeek(monthStart, { weekStartsOn })),
+    to: toIso(endOfWeek(endOfMonth(monthStart), { weekStartsOn })),
+  }
 }
