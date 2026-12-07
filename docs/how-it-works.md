@@ -89,16 +89,16 @@ sequenceDiagram
 
 ## 5. Frontend building blocks
 
-| Concern        | Tool                | Where / how                                                                                                                                          |
-| -------------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Routing        | TanStack Router     | `router.tsx`, code-based. Filters (`?status=`, `?q=`, `?month=`) are zod-validated **search params**, so they survive reloads and can be bookmarked. |
-| Server data    | TanStack Query      | `queries.ts`: `gameQueries.list()`, `scheduleQueries.list({from,to})`, …                                                                             |
-| Forms          | TanStack Form       | One component per dialog. Validators per field, mostly reused from shared zod schemas.                                                               |
-| Tables         | TanStack Table      | Backlog page: sorting, a global search across title/platform/genre/notes, and a status filter.                                                       |
-| UI preferences | zustand + `persist` | Daily budget, first day of the week, theme. Saved in `localStorage`, **not** in the DB.                                                              |
-| Dialog state   | `useDialog()` hook  | Keeps the dialog's data while it animates closed, so the content doesn't flicker.                                                                    |
-| Form messages  | `Field` component   | Every field reserves one line for its error/hint, so an error never shifts the layout or misaligns side-by-side fields.                              |
-| Loading state  | Skeletons           | Pages render placeholders until **all** of their queries have loaded, so they never flash zeros or "empty".                                          |
+| Concern       | Tool                | Where / how                                                                                                                                                  |
+| ------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Routing       | TanStack Router     | `router.tsx`, code-based. Filters (`?status=`, `?q=`, `?month=`) are zod-validated **search params**, so they survive reloads and can be bookmarked.         |
+| Server data   | TanStack Query      | `queries.ts`: `gameQueries.list()`, `scheduleQueries.list({from,to})`, …                                                                                     |
+| Forms         | TanStack Form       | One component per dialog. Validators per field, mostly reused from shared zod schemas.                                                                       |
+| Tables        | TanStack Table      | Backlog page: sorting, a global search across title/platform/genre/notes, and a status filter.                                                               |
+| Settings      | zustand + `persist` | Daily budget, first day of the week, theme, Steam profile. Saved in the DB (`/api/settings`); `localStorage` keeps a copy only so the theme loads instantly. |
+| Dialog state  | `useDialog()` hook  | Keeps the dialog's data while it animates closed, so the content doesn't flicker.                                                                            |
+| Form messages | `Field` component   | Every field reserves one line for its error/hint, so an error never shifts the layout or misaligns side-by-side fields.                                      |
+| Loading state | Skeletons           | Pages render placeholders until **all** of their queries have loaded, so they never flash zeros or "empty".                                                  |
 
 > ⚠️ **TanStack Table gotcha:** `data` and `state` must be **stable references**. Passing `data = []` (a new array on every render) or an inline `columnFilters: [...]` makes the table reset and re-render forever. That's why `games.tsx` uses a module-level `NO_GAMES` constant and a `useMemo` for `columnFilters`.
 
@@ -302,7 +302,7 @@ sequenceDiagram
 | Dữ liệu từ server    | TanStack Query      | `queries.ts`: `gameQueries.list()`, `scheduleQueries.list({from,to})`, …                                                                                                     |
 | Form                 | TanStack Form       | Mỗi dialog một component. Validator theo từng field, phần lớn tái sử dụng schema zod dùng chung.                                                                             |
 | Bảng                 | TanStack Table      | Trang Backlog: sắp xếp, tìm kiếm trên tên/nền tảng/thể loại/ghi chú, lọc theo trạng thái.                                                                                    |
-| Tuỳ chọn giao diện   | zustand + `persist` | Giờ chơi tối đa mỗi ngày, ngày đầu tuần, theme. Lưu trong `localStorage`, **không** lưu trong DB.                                                                            |
+| Cài đặt              | zustand + `persist` | Giờ chơi tối đa mỗi ngày, ngày đầu tuần, theme, hồ sơ Steam. Lưu trong DB (`/api/settings`); `localStorage` chỉ giữ bản sao để theme hiện ngay.                              |
 | Trạng thái dialog    | hook `useDialog()`  | Giữ dữ liệu của dialog trong lúc nó đang đóng (có animation), nên nội dung không bị nháy.                                                                                    |
 | Thông báo trong form | component `Field`   | Mỗi field luôn chừa sẵn một dòng cho lỗi/gợi ý, nên khi lỗi xuất hiện bố cục không bị xô lệch.                                                                               |
 | Trạng thái đang tải  | Skeleton            | Trang hiển thị khung chờ cho tới khi **tất cả** query đã tải xong, nên không bao giờ hiện số 0 hay "trống" sai.                                                              |

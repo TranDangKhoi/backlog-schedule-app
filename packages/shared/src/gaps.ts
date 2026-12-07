@@ -8,6 +8,7 @@
  *   unchanged. Only its dates shift (it finishes earlier).
  * - Plans that overlap the previous one (playing two games in parallel) are left alone.
  * - Plans never move into the past: the earliest new start is tomorrow.
+ * - Plans never move before their game's release date (`notBefore`).
  */
 import { addDaysIso, DAY_MS, toUtc, weekdayOfIso } from './played'
 
@@ -16,6 +17,8 @@ type Movable = {
   startDate: string
   endDate: string
   weekdays: number[]
+  /** Earliest allowed start, e.g. the game's release date. */
+  notBefore?: string | null
 }
 
 export type GapMove = {
@@ -50,7 +53,8 @@ export function planGapClosing(schedules: Movable[], today: string): GapMove[] {
 
     if (notStartedYet && lastEnd) {
       const dayAfter = addDaysIso(lastEnd, 1)
-      const target = dayAfter > tomorrow ? dayAfter : tomorrow
+      let target = dayAfter > tomorrow ? dayAfter : tomorrow
+      if (s.notBefore && s.notBefore > target) target = s.notBefore
       if (startDate > target) {
         const playDays = countPlayDays(startDate, endDate, s.weekdays)
         // No play days in range (odd, but possible): keep the same calendar length instead.

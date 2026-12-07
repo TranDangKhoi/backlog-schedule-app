@@ -39,24 +39,44 @@ export const ALL_WEEKDAYS = [0, 1, 2, 3, 4, 5, 6]
 
 // ---------- Games ----------
 
-export const GameInput = z.object({
+/**
+ * Update schemas are built from these plain fields, NOT from the input schemas: `.partial()`
+ * keeps `.default()`s, so `{ status: 'playing' }` would come out with every other field reset
+ * to its default and wipe the game's notes, cover, hours…
+ */
+const gameFields = z.object({
   title: z.string().trim().min(1, 'Title is required').max(200),
   /** Comma-separated tags, e.g. "Steam, PS5". See `splitTags` / `joinTags`. */
-  platform: z.string().trim().max(300).default(''),
+  platform: z.string().trim().max(300),
   /** Comma-separated tags, e.g. "Action, Souls-like". */
-  genre: z.string().trim().max(300).default(''),
-  status: GameStatus.default('backlog'),
-  priority: Priority.default('medium'),
+  genre: z.string().trim().max(300),
+  status: GameStatus,
+  priority: Priority,
   /** Rough length to beat, e.g. from HowLongToBeat. */
-  estimatedHours: z.number().min(0).max(10_000).nullable().default(null),
-  coverUrl: z.url('Must be a valid URL').or(z.literal('')).default(''),
+  estimatedHours: z.number().min(0).max(10_000).nullable(),
+  coverUrl: z.url('Must be a valid URL').or(z.literal('')),
   /** Set when picked from Steam search. */
-  steamAppId: z.number().int().positive().nullable().default(null),
-  notes: z.string().max(5000).default(''),
+  steamAppId: z.number().int().positive().nullable(),
+  /** YYYY-MM-DD. A date in the future = not out yet: it can't be scheduled before then. */
+  releaseDate: IsoDate.nullable(),
+  notes: z.string().max(5000),
+})
+
+const f = gameFields.shape
+export const GameInput = gameFields.extend({
+  platform: f.platform.default(''),
+  genre: f.genre.default(''),
+  status: f.status.default('backlog'),
+  priority: f.priority.default('medium'),
+  estimatedHours: f.estimatedHours.default(null),
+  coverUrl: f.coverUrl.default(''),
+  steamAppId: f.steamAppId.default(null),
+  releaseDate: f.releaseDate.default(null),
+  notes: f.notes.default(''),
 })
 export type GameInput = z.input<typeof GameInput>
 
-export const GameUpdate = GameInput.partial()
+export const GameUpdate = gameFields.partial()
 export type GameUpdate = z.input<typeof GameUpdate>
 
 export type Game = z.output<typeof GameInput> & {
@@ -78,14 +98,17 @@ export type GameWithStats = Game & {
 
 // ---------- Schedules ----------
 
+const weekdaysField = z.array(Weekday).min(1, 'Pick at least one day')
+const noteField = z.string().max(500)
+
 const scheduleFields = z.object({
   gameId: z.number().int().positive(),
   startDate: PlanDate,
   endDate: PlanDate,
   hoursPerDay: z.number().gt(0, 'Must be more than 0').max(24, 'A day only has 24 hours'),
   /** Which days of the week this plan applies to. */
-  weekdays: z.array(Weekday).min(1, 'Pick at least one day').default(ALL_WEEKDAYS),
-  note: z.string().max(500).default(''),
+  weekdays: weekdaysField.default(ALL_WEEKDAYS),
+  note: noteField.default(''),
 })
 
 const endAfterStart = (s: { startDate?: string; endDate?: string }) =>
@@ -97,8 +120,10 @@ export const ScheduleInput = scheduleFields.refine(endAfterStart, {
 })
 export type ScheduleInput = z.input<typeof ScheduleInput>
 
+// Defaults removed before `.partial()`, for the same reason as GameUpdate.
 export const ScheduleUpdate = scheduleFields
   .omit({ gameId: true })
+  .extend({ weekdays: weekdaysField, note: noteField })
   .partial()
   .refine(endAfterStart, {
     message: 'End date must be on or after start date',
@@ -134,7 +159,10 @@ export type GameLookupDetails = {
   name: string
   coverUrl: string
   genre: string
+  /** As Steam shows it: "Mar 20, 2026", "Q2 2026", "Coming soon"… */
   releaseDate: string
+  /** The same as YYYY-MM-DD, or null when Steam doesn't give an exact day. */
+  releaseDateIso: string | null
   comingSoon: boolean
 }
 
@@ -153,6 +181,76 @@ export type TimeToBeat = {
 /** `configured: false` = no Twitch/IGDB keys in apps/server/.env. `result: null` = not found. */
 export type TimeToBeatLookup = { configured: boolean; result: TimeToBeat | null }
 
+// ---------- Settings ----------
+
+export const THEMES = ['light', 'dark', 'system'] as const
+export type Theme = (typeof THEMES)[number]
+
+/** App settings, stored in the database (one row). */
+export const SettingsFields = z.object({
+  /** How many hours per day you're willing to game. Days planned above this get flagged. */
+  dailyBudget: z.number().gt(0).max(24),
+  /** 0 = Sunday, 1 = Monday: first column of the calendar. */
+  weekStartsOn: z.union([z.literal(0), z.literal(1)]),
+  theme: z.enum(THEMES),
+  /** The "From" date of the last schedule you saved; the default for the next one. */
+  lastScheduleStart: IsoDate.nullable(),
+  /** Steam profile URL, custom URL name or SteamID64, for the library import. */
+  steamId: z.string().trim().max(200),
+})
+export type Settings = z.infer<typeof SettingsFields>
+export const SettingsUpdate = SettingsFields.partial()
+export type SettingsUpdate = z.infer<typeof SettingsUpdate>
+
+export const DEFAULT_SETTINGS: Settings = {
+  dailyBudget: 3,
+  weekStartsOn: 1,
+  theme: 'system',
+  lastScheduleStart: null,
+  steamId: '',
+}
+
+/** `settings: null` = never saved yet (the web app then uploads what it has locally). */
+export type SettingsResponse = { settings: Settings | null }
+
+// ---------- Automatic backups ----------
+
+export type AutoBackup = { name: string; sizeBytes: number; createdAt: string }
+export type AutoBackupList = { folder: string; keepDaily: number; backups: AutoBackup[] }
+
+// ---------- Steam library import ----------
+
+export type SteamOwnedGame = {
+  steamAppId: number
+  name: string
+  /** Total playtime on Steam, in hours (1 decimal). */
+  playtimeHours: number
+  /** YYYY-MM-DD, or null if never played. */
+  lastPlayed: string | null
+  coverUrl: string
+  /** Already a game in your backlog (matched by Steam app id). */
+  inBacklog: boolean
+}
+
+export type SteamLibrary =
+  | { status: 'not-configured' } // no STEAM_API_KEY in apps/server/.env
+  | { status: 'no-profile' } // no Steam profile in settings yet
+  | { status: 'ok'; steamId64: string; games: SteamOwnedGame[] }
+
+export const SteamImportInput = z.object({
+  games: z
+    .array(
+      z.object({
+        steamAppId: z.number().int().positive(),
+        name: z.string().trim().min(1).max(200),
+      }),
+    )
+    .min(1, 'Pick at least one game')
+    .max(10_000),
+})
+export type SteamImportInput = z.infer<typeof SteamImportInput>
+export type SteamImportResult = { added: number; skipped: number }
+
 // ---------- Query params ----------
 
 export const DateRangeQuery = z.object({
@@ -170,6 +268,8 @@ export const BackupFile = z.object({
   exportedAt: z.string(),
   games: z.array(GameInput.extend({ ...kept, updatedAt: z.string().optional() })),
   schedules: z.array(scheduleFields.extend(kept)),
+  /** Missing in backups made before settings moved into the database. */
+  settings: SettingsUpdate.optional(),
   /** Old backups may still contain manually logged sessions; they're ignored now. */
   sessions: z.array(z.unknown()).optional(),
 })

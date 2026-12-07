@@ -1,5 +1,5 @@
 import { BackupFile } from '@backlog/shared'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { DownloadIcon, UploadIcon } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { toast } from 'sonner'
@@ -31,7 +31,9 @@ export function SettingsPage() {
         <Card>
           <CardHeader>
             <CardTitle>Planning</CardTitle>
-            <CardDescription>Saved in this browser.</CardDescription>
+            <CardDescription>
+              Saved in the app's database, so every browser and the desktop app share them.
+            </CardDescription>
           </CardHeader>
           <CardContent className="grid gap-4 sm:grid-cols-2">
             <Field
@@ -82,9 +84,93 @@ export function SettingsPage() {
           </CardContent>
         </Card>
 
+        <SteamCard />
         <BackupCard />
       </div>
     </>
+  )
+}
+
+function SteamCard() {
+  const steamId = useSettings((s) => s.steamId)
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Steam</CardTitle>
+        <CardDescription>
+          Used by <span className="font-medium">Backlog → Import from Steam</span>. The import also
+          needs a Steam Web API key in <code className="text-xs">apps/server/.env</code>.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <Field
+          label="Steam profile"
+          htmlFor="steam-id"
+          hint='Profile link, custom URL name or SteamID64. "Game details" must be Public in your Steam privacy settings.'
+        >
+          {/* Keyed by the saved value: restarts from it when it changes (e.g. after loading). */}
+          <SteamIdInput key={steamId} saved={steamId} />
+        </Field>
+      </CardContent>
+    </Card>
+  )
+}
+
+/** Saved when you leave the field, not on every keystroke. */
+function SteamIdInput({ saved }: { saved: string }) {
+  const setSteamId = useSettings((s) => s.setSteamId)
+  const [draft, setDraft] = useState(saved)
+  return (
+    <Input
+      id="steam-id"
+      value={draft}
+      placeholder="https://steamcommunity.com/id/yourname"
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => draft.trim() !== saved && setSteamId(draft.trim())}
+    />
+  )
+}
+
+const formatSize = (bytes: number) =>
+  bytes < 1024 * 1024
+    ? `${Math.max(1, Math.round(bytes / 1024))} KB`
+    : `${(bytes / 1024 / 1024).toFixed(1)} MB`
+
+/** The automatic copies the server keeps in apps/server/data/backups/. */
+function AutoBackups() {
+  const { data } = useQuery({ queryKey: ['backup', 'auto'], queryFn: api.backup.auto })
+  if (!data) return null
+  return (
+    <div className="grid gap-2 border-t pt-4 text-sm">
+      <p className="font-medium">Automatic backups</p>
+      <p className="text-muted-foreground">
+        A copy of the database is saved once a day when the app starts (the last {data.keepDaily}{' '}
+        are kept), and right before an import replaces your data. Folder:{' '}
+        <code className="text-xs break-all">{data.folder}</code>
+      </p>
+      {data.backups.length === 0 ? (
+        <p className="text-muted-foreground">None yet.</p>
+      ) : (
+        <ul className="grid gap-1">
+          {data.backups.slice(0, 5).map((b) => (
+            <li key={b.name} className="flex justify-between gap-2 text-xs">
+              <span className="truncate">
+                {new Date(b.createdAt).toLocaleString()}
+                {b.name.includes('before-restore') && (
+                  <span className="text-muted-foreground"> · before an import</span>
+                )}
+              </span>
+              <span className="shrink-0 text-muted-foreground tabular-nums">
+                {formatSize(b.sizeBytes)}
+              </span>
+            </li>
+          ))}
+          {data.backups.length > 5 && (
+            <li className="text-xs text-muted-foreground">…and {data.backups.length - 5} older</li>
+          )}
+        </ul>
+      )}
+    </div>
   )
 }
 
@@ -124,32 +210,35 @@ function BackupCard() {
           also export it as JSON.
         </CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-wrap gap-2">
-        <Button variant="outline" asChild>
-          <a href={api.backup.exportUrl} download>
-            <DownloadIcon /> Export JSON
-          </a>
-        </Button>
-        <Button variant="outline" onClick={() => fileInput.current?.click()}>
-          <UploadIcon /> Import JSON
-        </Button>
-        <input
-          ref={fileInput}
-          type="file"
-          accept="application/json,.json"
-          className="hidden"
-          onChange={(e) => e.target.files?.[0] && void onFile(e.target.files[0])}
-        />
-        {pending && (
-          <ConfirmDialog
-            title="Replace all data?"
-            description={`This will replace everything with ${pending.games.length} games and ${pending.schedules.length} schedules from the backup (exported ${new Date(pending.exportedAt).toLocaleString()}).`}
-            confirmLabel="Replace"
-            onConfirm={() => restore.mutate(pending)}
-          >
-            <Button variant="destructive">Restore backup…</Button>
-          </ConfirmDialog>
-        )}
+      <CardContent className="grid gap-4">
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" asChild>
+            <a href={api.backup.exportUrl} download>
+              <DownloadIcon /> Export JSON
+            </a>
+          </Button>
+          <Button variant="outline" onClick={() => fileInput.current?.click()}>
+            <UploadIcon /> Import JSON
+          </Button>
+          <input
+            ref={fileInput}
+            type="file"
+            accept="application/json,.json"
+            className="hidden"
+            onChange={(e) => e.target.files?.[0] && void onFile(e.target.files[0])}
+          />
+          {pending && (
+            <ConfirmDialog
+              title="Replace all data?"
+              description={`This will replace everything with ${pending.games.length} games and ${pending.schedules.length} schedules from the backup (exported ${new Date(pending.exportedAt).toLocaleString()}). A copy of your current data is saved first, in the automatic backups folder.`}
+              confirmLabel="Replace"
+              onConfirm={() => restore.mutate(pending)}
+            >
+              <Button variant="destructive">Restore backup…</Button>
+            </ConfirmDialog>
+          )}
+        </div>
+        <AutoBackups />
       </CardContent>
     </Card>
   )

@@ -5,13 +5,17 @@ import { drizzle } from 'drizzle-orm/libsql'
 import { migrate } from 'drizzle-orm/libsql/migrator'
 import * as schema from './schema'
 
-const dataDir = fileURLToPath(new URL('../../data/', import.meta.url))
+export const dataDir = fileURLToPath(new URL('../../data/', import.meta.url))
 const migrationsDir = fileURLToPath(new URL('../../drizzle/', import.meta.url))
 
 mkdirSync(dataDir, { recursive: true })
 
 // The whole database is a single file: apps/server/data/backlog.db
-const client = createClient({ url: process.env.DATABASE_URL ?? `file:${dataDir}backlog.db` })
+const url = process.env.DATABASE_URL ?? `file:${dataDir}backlog.db`
+export const client = createClient({ url })
+
+/** Path of the database file, or null if DATABASE_URL isn't a local file (no auto backups then). */
+export const dbFile = url.startsWith('file:') ? url.slice('file:'.length) : null
 
 export const db = drizzle(client, { schema })
 

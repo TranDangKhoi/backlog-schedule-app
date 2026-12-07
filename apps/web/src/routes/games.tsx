@@ -1,8 +1,9 @@
 import { PageHeader } from '@/components/app-layout'
-import { GameCover, PriorityLabel, StatusBadge } from '@/components/game-badges'
+import { GameCover, PriorityLabel, ReleaseBadge, StatusBadge } from '@/components/game-badges'
 import { CloseGapsButton } from '@/components/close-gaps-button'
 import { GameDialog } from '@/components/game-dialog'
 import { TableRowsSkeleton } from '@/components/skeletons'
+import { SteamImportDialog } from '@/components/steam-import-dialog'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -56,6 +57,7 @@ import {
   ArrowUpDownIcon,
   ArrowUpIcon,
   CalendarPlusIcon,
+  DownloadIcon,
   MoreHorizontalIcon,
   PencilIcon,
   PlusIcon,
@@ -88,6 +90,7 @@ export function GamesPage() {
   const action = dialog.data
   const [sorting, setSorting] = useState<SortingState>([{ id: 'from', desc: false }]) // soonest first; unscheduled last
   const close = dialog.close
+  const [steamImportOpen, setSteamImportOpen] = useState(false)
 
   const columns = useMemo(
     () => [
@@ -97,13 +100,16 @@ export function GamesPage() {
           <div className="flex items-center gap-3">
             <GameCover url={g.coverUrl} title={g.title} className="size-12.5" />
             <div className="min-w-0">
-              <Link
-                to="/games/$gameId"
-                params={{ gameId: g.id }}
-                className="block truncate font-medium hover:underline"
-              >
-                {g.title}
-              </Link>
+              <div className="flex min-w-0 items-center gap-2">
+                <Link
+                  to="/games/$gameId"
+                  params={{ gameId: g.id }}
+                  className="truncate font-medium hover:underline"
+                >
+                  {g.title}
+                </Link>
+                <ReleaseBadge releaseDate={g.releaseDate} className="shrink-0" />
+              </div>
               <p className="truncate text-xs text-muted-foreground">
                 {[g.platform, g.genre].filter(Boolean).join(' · ') || '—'}
               </p>
@@ -254,6 +260,9 @@ export function GamesPage() {
   return (
     <>
       <PageHeader title="Backlog" description={isPending ? 'Loading…' : `${games.length} games`}>
+        <Button variant="outline" onClick={() => setSteamImportOpen(true)}>
+          <DownloadIcon /> Import from Steam
+        </Button>
         <Button onClick={() => setAction({ kind: 'add' })}>
           <PlusIcon /> Add game
         </Button>
@@ -369,8 +378,8 @@ export function GamesPage() {
         </Table>
       </Card>
 
-      {/* Adding a game: same tabs, so you can schedule it before saving. */}
-      <GameDialog
+      <SteamImportDialog open={steamImportOpen} onOpenChange={setSteamImportOpen} />
+      <GameFormDialog
         open={dialog.open && action?.kind === 'add'}
         onOpenChange={(o) => !o && close()}
       />

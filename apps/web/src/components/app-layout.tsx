@@ -14,6 +14,7 @@ import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { useApplyTheme } from '@/hooks/use-apply-theme'
 import { useDocumentTitle } from '@/hooks/use-document-title'
+import { useSettingsSync } from '@/hooks/use-settings-sync'
 import { useSettings } from '@/store/settings'
 
 const Devtools = import.meta.env.DEV
@@ -28,6 +29,7 @@ const NAV = [
 ] as const
 
 export function AppLayout() {
+  useSettingsSync()
   const isDark = useApplyTheme()
   const theme = useSettings((s) => s.theme)
   const setTheme = useSettings((s) => s.setTheme)

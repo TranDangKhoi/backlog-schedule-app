@@ -1,4 +1,11 @@
 import type {
+  AutoBackupList,
+  Settings,
+  SettingsResponse,
+  SettingsUpdate,
+  SteamImportInput,
+  SteamImportResult,
+  SteamLibrary,
   TimeToBeatLookup,
   FinishResult,
   BackupFile,
@@ -82,7 +89,18 @@ export const api = {
     timeToBeat: (params: { steamAppId?: number; title?: string }) =>
       request<TimeToBeatLookup>(`/lookup/time-to-beat${qs(params)}`),
   },
+  settings: {
+    get: () => request<SettingsResponse>('/settings'),
+    update: (data: SettingsUpdate) =>
+      request<Settings>('/settings', { method: 'PATCH', json: data }),
+  },
+  steam: {
+    library: () => request<SteamLibrary>('/steam/library'),
+    import: (data: SteamImportInput) =>
+      request<SteamImportResult>('/steam/import', { method: 'POST', json: data }),
+  },
   backup: {
+    auto: () => request<AutoBackupList>('/backup/auto'),
     exportUrl: '/api/backup/export',
     import: (data: BackupFile) =>
       request<{ games: number; schedules: number }>('/backup/import', {

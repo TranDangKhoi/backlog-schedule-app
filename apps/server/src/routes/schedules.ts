@@ -22,6 +22,7 @@ async function planGaps(): Promise<GapMoveWithGame[]> {
       startDate: schedules.startDate,
       endDate: schedules.endDate,
       weekdays: schedules.weekdays,
+      notBefore: games.releaseDate,
       gameTitle: games.title,
     })
     .from(schedules)
@@ -31,6 +32,18 @@ async function planGaps(): Promise<GapMoveWithGame[]> {
     ...m,
     gameTitle: titles.get(m.id) ?? '',
   }))
+}
+
+/** A plan can't start before its game comes out. Returns an error message, or null if fine. */
+async function releaseConflict(gameId: number, startDate: string) {
+  const [game] = await db
+    .select({ title: games.title, releaseDate: games.releaseDate })
+    .from(games)
+    .where(eq(games.id, gameId))
+  if (!game) notFound('Game')
+  return game.releaseDate && startDate < game.releaseDate
+    ? `${game.title} comes out on ${game.releaseDate}. Start on or after that day.`
+    : null
 }
 
 export const schedulesRoutes = new Hono()
@@ -84,8 +97,8 @@ export const schedulesRoutes = new Hono()
 
   .post('/', validate('json', ScheduleInput), async (c) => {
     const input = c.req.valid('json')
-    const [game] = await db.select({ id: games.id }).from(games).where(eq(games.id, input.gameId))
-    if (!game) notFound('Game')
+    const conflict = await releaseConflict(input.gameId, input.startDate)
+    if (conflict) return c.json({ error: conflict }, 400)
     const [schedule] = await db.insert(schedules).values(input).returning()
     return c.json(schedule, 201)
   })
@@ -101,6 +114,10 @@ export const schedulesRoutes = new Hono()
     const endDate = patch.endDate ?? existing.endDate
     if (endDate < startDate) {
       return c.json({ error: 'End date must be on or after start date' }, 400)
+    }
+    if (patch.startDate) {
+      const conflict = await releaseConflict(existing.gameId, startDate)
+      if (conflict) return c.json({ error: conflict }, 400)
     }
 
     const [schedule] = await db.update(schedules).set(patch).where(eq(schedules.id, id)).returning()

@@ -27,6 +27,7 @@ import { cn } from '@/lib/utils'
 import {
   GAME_STATUSES,
   GameInput,
+  IsoDate,
   joinTags,
   PRIORITIES,
   splitTags,
@@ -102,6 +103,7 @@ export function GameForm({
       estimatedHours: game?.estimatedHours ?? (null as number | null),
       coverUrl: game?.coverUrl ?? '',
       steamAppId: game?.steamAppId ?? (null as number | null),
+      releaseDate: game?.releaseDate ?? (null as string | null),
       notes: game?.notes ?? '',
     },
     onSubmit: async ({ value }) => {
@@ -138,6 +140,28 @@ export function GameForm({
   useEffect(() => onTitleChange?.(liveTitle.trim()), [liveTitle, onTitleChange])
 
   const [ttb, setTtb] = useState<TimeToBeatState>({ status: 'idle' })
+  const [loadingRelease, setLoadingRelease] = useState(false)
+
+  /** For games linked to Steam before release dates existed: fetch just the date. */
+  async function fetchReleaseDate() {
+    const appId = form.getFieldValue('steamAppId')
+    if (!appId) return
+    setLoadingRelease(true)
+    try {
+      const details = await api.lookup.steam(appId)
+      if (details.releaseDateIso) form.setFieldValue('releaseDate', details.releaseDateIso)
+      else
+        toast.info(
+          details.releaseDate
+            ? `Steam says "${details.releaseDate}", which isn't an exact day. Enter one by hand if you know it.`
+            : 'Steam has no release date for this game.',
+        )
+    } catch {
+      toast.error("Couldn't reach Steam right now")
+    } finally {
+      setLoadingRelease(false)
+    }
+  }
 
   /**
    * Hours to beat from IGDB. `auto` = triggered by picking a Steam game: fills the field
@@ -175,9 +199,15 @@ export function GameForm({
       if (form.getFieldValue('coverUrl') === s.thumbnail)
         form.setFieldValue('coverUrl', details.coverUrl)
       if (!form.getFieldValue('genre')) form.setFieldValue('genre', details.genre)
+      if (details.releaseDateIso) form.setFieldValue('releaseDate', details.releaseDateIso)
       if (details.comingSoon)
         toast.info(
           `${details.name} isn't out yet${details.releaseDate ? ` (${details.releaseDate})` : ''}`,
+          {
+            description: details.releaseDateIso
+              ? "It can't be scheduled before its release date."
+              : "Steam gives no exact day, so set the release date by hand when it's announced.",
+          },
         )
     } catch {
       toast.error("Couldn't load full details from Steam. You can fill them in by hand.")
@@ -401,6 +431,52 @@ export function GameForm({
                   id={field.name}
                   value={field.state.value}
                   onChange={field.handleChange}
+                />
+              </Field>
+            )}
+          </form.Field>
+
+          <form.Field
+            name="releaseDate"
+            validators={{
+              onChange: ({ value }) =>
+                value && !IsoDate.safeParse(value).success ? 'Use a full date' : undefined,
+            }}
+          >
+            {(field) => (
+              <Field
+                label="Release date"
+                htmlFor={field.name}
+                errors={field.state.meta.errors}
+                hint={
+                  <form.Subscribe selector={(s) => s.values.steamAppId}>
+                    {(appId) => (
+                      <>
+                        If it's in the future, the game can't be scheduled before then.
+                        {appId && (
+                          <>
+                            {' '}
+                            <button
+                              type="button"
+                              disabled={loadingRelease}
+                              className="underline-offset-2 hover:text-foreground hover:underline"
+                              onClick={() => void fetchReleaseDate()}
+                            >
+                              {loadingRelease ? 'Checking Steam…' : 'Get from Steam'}
+                            </button>
+                          </>
+                        )}
+                      </>
+                    )}
+                  </form.Subscribe>
+                }
+              >
+                <Input
+                  id={field.name}
+                  type="date"
+                  className="w-48"
+                  value={field.state.value ?? ''}
+                  onChange={(e) => field.handleChange(e.target.value || null)}
                 />
               </Field>
             )}

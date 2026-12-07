@@ -20,6 +20,7 @@ export default defineConfig({
     port: 5173,
     open: true,
     // Forward /api calls to the Hono server during development.
-    proxy: { '/api': 'http://localhost:3001' },
+    // The API only listens on 127.0.0.1 (not reachable from other computers).
+    proxy: { '/api': 'http://127.0.0.1:3001' },
   },
 })

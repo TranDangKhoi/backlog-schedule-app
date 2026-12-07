@@ -89,6 +89,25 @@ function pickGenres(tags: string[], steamGenres: string[]) {
   return [...picked.values()].slice(0, MAX_STEAM_GENRES)
 }
 
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
+
+/**
+ * Steam's release date text as YYYY-MM-DD. It writes "Mar 19, 2025" (or "19 Mar, 2025"), and
+ * for unreleased games often something vague like "Q2 2026", "2026" or "Coming soon": those
+ * give null, since there's no exact day to plan around.
+ */
+export function parseSteamDate(text: string): string | null {
+  const m =
+    text.match(/^([A-Za-z]{3})\w*\.? (\d{1,2}), (\d{4})$/) ??
+    text.match(/^(\d{1,2}) ([A-Za-z]{3})\w*\.?,? (\d{4})$/)
+  if (!m) return null
+  const [monthText, dayText] = /\d/.test(m[1]!) ? [m[2]!, m[1]!] : [m[1]!, m[2]!]
+  const month = MONTHS.indexOf(monthText.toLowerCase()) + 1
+  const day = Number(dayText)
+  if (!month || day < 1 || day > 31) return null
+  return `${m[3]}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+}
+
 type SteamSearch = { items: { type: string; id: number; name: string; tiny_image: string }[] }
 
 type SteamDetails = Record<
@@ -140,6 +159,7 @@ export const lookupRoutes = new Hono()
         ),
       ),
       releaseDate: app.data.release_date?.date ?? '',
+      releaseDateIso: parseSteamDate(app.data.release_date?.date ?? ''),
       comingSoon: app.data.release_date?.coming_soon ?? false,
     }
     return c.json(details)

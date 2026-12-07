@@ -1,35 +1,54 @@
+import { DEFAULT_SETTINGS, type Settings, type SettingsUpdate, type Theme } from '@backlog/shared'
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
+import { toast } from 'sonner'
+import { api } from '@/lib/api'
 
-export type Theme = 'light' | 'dark' | 'system'
+export type { Theme }
 
-type SettingsState = {
-  /** How many hours per day you're willing to game. Days planned above this get flagged. */
-  dailyBudget: number
-  /** 0 = Sunday, 1 = Monday — first column of the calendar. */
-  weekStartsOn: 0 | 1
-  theme: Theme
-  /** The "From" date of the last schedule you saved; the default for the next one. */
-  lastScheduleStart: string | null
+type SettingsState = Settings & {
   setDailyBudget: (hours: number) => void
   setWeekStartsOn: (day: 0 | 1) => void
   setTheme: (theme: Theme) => void
   setLastScheduleStart: (date: string) => void
+  setSteamId: (steamId: string) => void
 }
 
-/** UI preferences, saved in localStorage. (Your actual data lives in the SQLite database.) */
+/** Pick only the setting values out of the store (no setter functions). */
+export const settingsValues = (s: SettingsState): Settings => ({
+  dailyBudget: s.dailyBudget,
+  weekStartsOn: s.weekStartsOn,
+  theme: s.theme,
+  lastScheduleStart: s.lastScheduleStart,
+  steamId: s.steamId,
+})
+
+/** Saves to the server. The store is already updated, so the UI doesn't wait for this. */
+function save(patch: SettingsUpdate) {
+  api.settings.update(patch).catch((err: Error) => toast.error(`Setting not saved: ${err.message}`))
+}
+
+/**
+ * App settings. The source of truth is the database (GET/PATCH /api/settings, loaded by
+ * `useSettingsSync`). This store also keeps a copy in localStorage, only so the right theme
+ * shows instantly on startup, before the server has answered.
+ */
 export const useSettings = create<SettingsState>()(
   persist(
-    (set) => ({
-      dailyBudget: 3,
-      weekStartsOn: 1,
-      theme: 'system',
-      lastScheduleStart: null,
-      setDailyBudget: (dailyBudget) => set({ dailyBudget }),
-      setWeekStartsOn: (weekStartsOn) => set({ weekStartsOn }),
-      setTheme: (theme) => set({ theme }),
-      setLastScheduleStart: (lastScheduleStart) => set({ lastScheduleStart }),
-    }),
+    (set) => {
+      const update = (patch: SettingsUpdate) => {
+        set(patch)
+        save(patch)
+      }
+      return {
+        ...DEFAULT_SETTINGS,
+        setDailyBudget: (dailyBudget) => update({ dailyBudget }),
+        setWeekStartsOn: (weekStartsOn) => update({ weekStartsOn }),
+        setTheme: (theme) => update({ theme }),
+        setLastScheduleStart: (lastScheduleStart) => update({ lastScheduleStart }),
+        setSteamId: (steamId) => update({ steamId }),
+      }
+    },
     { name: 'backlog-settings' },
   ),
 )
