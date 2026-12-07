@@ -82,8 +82,10 @@ export function ScheduleForm({
   const setLastScheduleStart = useSettings((s) => s.setLastScheduleStart)
 
   // Default "From": the schedule being edited > the day clicked in the calendar
-  // > the From date you used last time > today.
-  const start = schedule?.startDate ?? startDate ?? lastScheduleStart ?? todayIso()
+  // > the From date you used last time > today. Never before the game comes out.
+  const releaseDate = games.find((g) => g.id === lockedGameId)?.releaseDate
+  const preferred = schedule?.startDate ?? startDate ?? lastScheduleStart ?? todayIso()
+  const start = !schedule && releaseDate && preferred < releaseDate ? releaseDate : preferred
   const form = useForm({
     defaultValues: {
       gameId: lockedGameId ?? 0,
@@ -152,7 +154,20 @@ export function ScheduleForm({
       )}
 
       <div className="grid grid-cols-2 gap-x-4 gap-y-2">
-        <form.Field name="startDate" validators={{ onChange: PlanDate }}>
+        <form.Field
+          name="startDate"
+          validators={{
+            onChangeListenTo: ['gameId'],
+            onChange: ({ value, fieldApi }) => {
+              const valid = PlanDate.safeParse(value)
+              if (!valid.success) return errorText(valid.error.issues)
+              const game = games.find((g) => g.id === fieldApi.form.getFieldValue('gameId'))
+              if (game?.releaseDate && value < game.releaseDate)
+                return `Comes out ${formatDay(game.releaseDate, 'MMM d, yyyy')}. Start on or after that.`
+              return undefined
+            },
+          }}
+        >
           {(field) => (
             <Field label="From" htmlFor={field.name} errors={field.state.meta.errors}>
               <Input

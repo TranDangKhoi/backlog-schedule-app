@@ -1,6 +1,6 @@
 import { PageHeader } from '@/components/app-layout'
 import { ConfirmDialog } from '@/components/confirm-dialog'
-import { GameCover, PriorityLabel } from '@/components/game-badges'
+import { GameCover, isUnreleased, PriorityLabel, releaseCountdown } from '@/components/game-badges'
 import { GameFormDialog } from '@/components/game-form-dialog'
 import { ScheduleFormDialog } from '@/components/schedule-form-dialog'
 import { GameDetailSkeleton } from '@/components/skeletons'
@@ -49,6 +49,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, getRouteApi, useNavigate } from '@tanstack/react-router'
 import {
   ArrowLeftIcon,
+  CalendarClockIcon,
   CalendarDaysIcon,
   CalendarPlusIcon,
   ExternalLinkIcon,
@@ -171,6 +172,21 @@ export function GameDetailPage() {
             <span className="text-sm text-muted-foreground">
               Priority: <PriorityLabel priority={game.priority} />
             </span>
+            {game.releaseDate && (
+              <span
+                className={cn(
+                  'inline-flex items-center gap-1 text-sm',
+                  isUnreleased(game.releaseDate)
+                    ? 'font-medium text-sky-700 dark:text-sky-300'
+                    : 'text-muted-foreground',
+                )}
+              >
+                <CalendarClockIcon className="size-3.5" />
+                {isUnreleased(game.releaseDate)
+                  ? `Releases ${formatDay(game.releaseDate, 'MMM d, yyyy')} · ${releaseCountdown(game.releaseDate)}`
+                  : `Released ${formatDay(game.releaseDate, 'MMM d, yyyy')}`}
+              </span>
+            )}
             {game.steamAppId && (
               <a
                 href={`https://store.steampowered.com/app/${game.steamAppId}`}

@@ -1,4 +1,4 @@
-import type { GameStatus, Priority } from '@backlog/shared'
+import type { GameStatus, Priority, Theme } from '@backlog/shared'
 import { sql } from 'drizzle-orm'
 import { index, integer, real, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 
@@ -19,6 +19,8 @@ export const games = sqliteTable('games', {
   coverUrl: text('cover_url').notNull().default(''),
   /** Set when the game was picked from Steam search; links to its store page. */
   steamAppId: integer('steam_app_id'),
+  /** YYYY-MM-DD; in the future = not released yet. */
+  releaseDate: text('release_date'),
   notes: text('notes').notNull().default(''),
   ...timestamps,
   updatedAt: text('updated_at')
@@ -46,3 +48,19 @@ export const schedules = sqliteTable(
     index('schedules_dates_idx').on(t.startDate, t.endDate),
   ],
 )
+
+/**
+ * App settings: a single row (id = 1). Before this table existed they lived in the browser's
+ * localStorage, so each browser (and the desktop app window) had its own copy.
+ */
+export const settings = sqliteTable('settings', {
+  id: integer('id').primaryKey(),
+  dailyBudget: real('daily_budget').notNull(),
+  weekStartsOn: integer('week_starts_on').$type<0 | 1>().notNull(),
+  theme: text('theme').$type<Theme>().notNull(),
+  lastScheduleStart: text('last_schedule_start'),
+  steamId: text('steam_id').notNull().default(''),
+  updatedAt: text('updated_at')
+    .notNull()
+    .default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`),
+})

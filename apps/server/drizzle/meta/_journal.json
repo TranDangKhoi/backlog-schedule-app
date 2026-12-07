@@ -22,6 +22,13 @@
       "when": 1796270078749,
       "tag": "0002_magical_thaddeus_ross",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1796577079118,
+      "tag": "0003_graceful_liz_osborn",
+      "breakpoints": true
     }
   ]
 }
