@@ -31,11 +31,12 @@ flowchart LR
 
 ## 2. The files
 
-| File                                                              | What it does                                                            |
-| ----------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| [`desktop/install-shortcut.ps1`](../desktop/install-shortcut.ps1) | Run once. Draws the icon and creates the desktop shortcut.              |
-| [`desktop/launch.ps1`](../desktop/launch.ps1)                     | Runs every time you open the shortcut. Does steps 1–4 below.            |
-| [`apps/server/src/index.ts`](../apps/server/src/index.ts)         | The server. Listens on `127.0.0.1` only and rejects non-local requests. |
+| File                                                              | What it does                                                                |
+| ----------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| [`desktop/install-shortcut.ps1`](../desktop/install-shortcut.ps1) | Run once. Draws the icon and creates the desktop shortcut.                  |
+| [`desktop/install-shortcut.cmd`](../desktop/install-shortcut.cmd) | Double-click wrapper for the script above (same as `pnpm desktop:install`). |
+| [`desktop/launch.ps1`](../desktop/launch.ps1)                     | Runs every time you open the shortcut. Does steps 1–4 below.                |
+| [`apps/server/src/index.ts`](../apps/server/src/index.ts)         | The server. Listens on `127.0.0.1` only and rejects non-local requests.     |
 
 Files created outside the repo:
 
@@ -47,11 +48,22 @@ Files created outside the repo:
 
 ## 3. Installing the shortcut
 
-```powershell
-powershell -ExecutionPolicy Bypass -File desktop\install-shortcut.ps1
-```
+Pick whichever is handy (they all do the same thing):
 
-`-ExecutionPolicy Bypass` lets this one script run without changing your system-wide PowerShell policy.
+- **Double-click** `desktop\install-shortcut.cmd` in File Explorer.
+- **Terminal**, from the repo folder:
+
+  ```powershell
+  pnpm desktop:install
+  ```
+
+- **Plain PowerShell** (no pnpm needed):
+
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File desktop\install-shortcut.ps1
+  ```
+
+`-ExecutionPolicy Bypass` lets this one script run without changing your system-wide PowerShell policy. On a new computer, run `pnpm install` once first.
 
 The script:
 
@@ -167,13 +179,13 @@ Both checks are a small middleware at the top of [`apps/server/src/index.ts`](..
 
 ### What the server still talks to
 
-Only the fixed lookup services: the Steam store API, SteamSpy and IGDB/Twitch, all over HTTPS. Their addresses are hard-coded, so a request can't make the server fetch some other URL.
+Only fixed services, all over HTTPS: the Steam store API, SteamSpy and IGDB/Twitch for lookups, and the Steam Web API (`api.steampowered.com`) for **Import from Steam** when `STEAM_API_KEY` is set. Their addresses are hard-coded, so a request can't make the server fetch some other URL.
 
 ### Rules for keeping it safe
 
 - **Don't change `hostname` to `0.0.0.0`** or forward port 3001 on your router. With no login, the network would get full access to your data.
 - Don't add a domain to the allowed Host list unless it resolves to your own machine.
-- `apps/server/.env` (IGDB secret) is git-ignored. Keep it that way.
+- `apps/server/.env` holds your secrets (the Twitch/IGDB secret and `STEAM_API_KEY`) and is git-ignored. Keep it that way. The Steam key is tied to your Steam account: never paste it anywhere else, and if it leaks, revoke it at https://steamcommunity.com/dev/apikey and make a new one.
 
 ## 6. Dev mode still works
 
@@ -224,6 +236,7 @@ flowchart LR
 | File                                                              | Chức năng                                                                       |
 | ----------------------------------------------------------------- | ------------------------------------------------------------------------------- |
 | [`desktop/install-shortcut.ps1`](../desktop/install-shortcut.ps1) | Chạy một lần. Vẽ icon và tạo shortcut trên desktop.                             |
+| [`desktop/install-shortcut.cmd`](../desktop/install-shortcut.cmd) | Bấm đúp để chạy script trên (giống `pnpm desktop:install`).                     |
 | [`desktop/launch.ps1`](../desktop/launch.ps1)                     | Chạy mỗi lần bạn mở shortcut. Làm các bước 1–4 bên dưới.                        |
 | [`apps/server/src/index.ts`](../apps/server/src/index.ts)         | Server. Chỉ lắng nghe trên `127.0.0.1` và từ chối request không đến từ máy này. |
 
@@ -237,11 +250,22 @@ Các file được tạo bên ngoài repo:
 
 ## 3. Cài shortcut
 
-```powershell
-powershell -ExecutionPolicy Bypass -File desktop\install-shortcut.ps1
-```
+Chọn cách nào tiện (cả ba đều làm cùng một việc):
 
-`-ExecutionPolicy Bypass` cho phép riêng script này chạy mà không đổi chính sách PowerShell của cả hệ thống.
+- **Bấm đúp** vào `desktop\install-shortcut.cmd` trong File Explorer.
+- **Terminal**, trong thư mục repo:
+
+  ```powershell
+  pnpm desktop:install
+  ```
+
+- **PowerShell thuần** (không cần pnpm):
+
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File desktop\install-shortcut.ps1
+  ```
+
+`-ExecutionPolicy Bypass` cho phép riêng script này chạy mà không đổi chính sách PowerShell của cả hệ thống. Trên máy mới, chạy `pnpm install` một lần trước.
 
 Script này:
 
@@ -357,13 +381,13 @@ Cả hai lớp kiểm tra là một middleware nhỏ ở đầu [`apps/server/sr
 
 ### Server vẫn kết nối ra những đâu
 
-Chỉ các dịch vụ tra cứu cố định: Steam store API, SteamSpy và IGDB/Twitch, đều qua HTTPS. Địa chỉ được ghi cứng trong code, nên không request nào có thể khiến server tải một URL khác.
+Chỉ các dịch vụ cố định, đều qua HTTPS: Steam store API, SteamSpy và IGDB/Twitch để tra cứu, và Steam Web API (`api.steampowered.com`) cho **Import from Steam** khi đã đặt `STEAM_API_KEY`. Địa chỉ được ghi cứng trong code, nên không request nào có thể khiến server tải một URL khác.
 
 ### Quy tắc để giữ an toàn
 
 - **Đừng đổi `hostname` thành `0.0.0.0`** hay mở (forward) cổng 3001 trên router. Vì không có đăng nhập, cả mạng sẽ có toàn quyền với dữ liệu của bạn.
 - Đừng thêm tên miền vào danh sách Host được phép, trừ khi nó trỏ về chính máy bạn.
-- `apps/server/.env` (secret IGDB) đã được git-ignore. Hãy giữ nguyên như vậy.
+- `apps/server/.env` chứa các secret (secret Twitch/IGDB và `STEAM_API_KEY`) và đã được git-ignore. Hãy giữ nguyên như vậy. Key Steam gắn với tài khoản Steam của bạn: đừng dán nó ở nơi khác, và nếu bị lộ, hãy thu hồi ở https://steamcommunity.com/dev/apikey rồi tạo key mới.
 
 ## 6. Chế độ dev vẫn hoạt động
 

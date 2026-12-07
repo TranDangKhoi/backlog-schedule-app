@@ -100,7 +100,7 @@ pnpm start       # serves the API and the built UI on http://127.0.0.1:3001
 ### Desktop app (Windows)
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File desktop\install-shortcut.ps1   # run once
+pnpm desktop:install   # run once (or double-click desktop\install-shortcut.cmd)
 ```
 
 This puts a **Backlog Scheduler** shortcut on your desktop. Opening it builds the web app if the code changed, starts the server in the background, and opens the app in its own window (Chrome or Edge "app mode", with a separate profile: no extensions, no account sign-in, no sync). Closing the window stops the server. Logs go to `apps/server/data/desktop-*.log`.
