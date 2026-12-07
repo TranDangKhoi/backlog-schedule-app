@@ -37,9 +37,9 @@ import {
   type Priority,
   type TimeToBeatLookup,
 } from '@backlog/shared'
-import { useForm } from '@tanstack/react-form'
+import { useForm, useStore } from '@tanstack/react-form'
 import { ExternalLinkIcon, Loader2Icon } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { toast } from 'sonner'
 
 type Props = {
@@ -71,13 +71,27 @@ type TimeToBeatState =
 
 const hltbUrl = (title: string) => `https://howlongtobeat.com/?q=${encodeURIComponent(title)}`
 
+/** Lets a parent (the tabbed dialog) save this form without closing the dialog. */
+export type GameFormController = { save: () => Promise<Game | null> }
+
 export function GameForm({
   game,
   onCreated,
   onDone,
-}: Omit<Props, 'open' | 'onOpenChange'> & { onDone: () => void }) {
+  controllerRef,
+  onTitleChange,
+  footerEnd,
+}: Omit<Props, 'open' | 'onOpenChange'> & {
+  onDone: () => void
+  controllerRef?: RefObject<GameFormController | null>
+  onTitleChange?: (title: string) => void
+  /** Extra button(s) at the end of the footer, e.g. "Next: Schedule". */
+  footerEnd?: ReactNode
+}) {
   const create = useCreateGame()
   const update = useUpdateGame()
+  const keepOpen = useRef(false)
+  const saved = useRef<Game | null>(null)
 
   const form = useForm({
     defaultValues: {
@@ -94,14 +108,36 @@ export function GameForm({
     },
     onSubmit: async ({ value }) => {
       if (game) {
-        await update.mutateAsync({ id: game.id, data: value })
+        saved.current = await update.mutateAsync({ id: game.id, data: value })
       } else {
-        const created = await create.mutateAsync(value)
-        onCreated?.(created)
+        saved.current = await create.mutateAsync(value)
+        onCreated?.(saved.current)
       }
-      onDone()
+      if (!keepOpen.current) onDone()
     },
   })
+
+  // Validate + save, but leave the dialog open. Resolves to null if a field is invalid.
+  useEffect(() => {
+    if (!controllerRef) return
+    controllerRef.current = {
+      save: async () => {
+        keepOpen.current = true
+        saved.current = null
+        try {
+          await form.handleSubmit()
+        } catch {
+          // the mutation already showed an error toast
+        } finally {
+          keepOpen.current = false
+        }
+        return saved.current
+      },
+    }
+  }, [controllerRef, form])
+
+  const liveTitle = useStore(form.store, (s) => s.values.title)
+  useEffect(() => onTitleChange?.(liveTitle.trim()), [liveTitle, onTitleChange])
 
   const [ttb, setTtb] = useState<TimeToBeatState>({ status: 'idle' })
   const [loadingRelease, setLoadingRelease] = useState(false)
@@ -473,6 +509,7 @@ export function GameForm({
             </Button>
           )}
         </form.Subscribe>
+        {footerEnd}
       </DialogFooter>
     </form>
   )

@@ -1,16 +1,7 @@
 import type { ScheduleWithGame } from '@backlog/shared'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { getRouteApi, Link, useNavigate } from '@tanstack/react-router'
-import {
-  addMonths,
-  differenceInCalendarDays,
-  endOfMonth,
-  endOfWeek,
-  format,
-  parseISO,
-  startOfMonth,
-  startOfWeek,
-} from 'date-fns'
+import { addMonths, differenceInCalendarDays, endOfMonth, format, parseISO } from 'date-fns'
 import {
   CalendarIcon,
   ChevronDownIcon,
@@ -37,6 +28,7 @@ import { gameColor } from '@/lib/game-meta'
 import { scheduleQueries } from '@/lib/queries'
 import {
   WEEKDAY_LABELS,
+  calendarRange,
   dailyLoad,
   describeWeekdays,
   formatDay,
@@ -78,16 +70,24 @@ export function CalendarPage() {
   const activeGame = hoveredGame ?? focusedGame ?? null
 
   const today = todayIso()
-  const monthStart = month ? parseISO(`${month}-01`) : startOfMonth(new Date())
+  const { monthStart, from, to } = calendarRange(month, weekStartsOn)
   const thisMonth = format(monthStart, 'yyyy-MM')
   const isCurrentMonth = thisMonth === today.slice(0, 7)
   useDocumentTitle(`Calendar · ${format(monthStart, 'MMMM yyyy')}`)
 
-  // The grid shows full weeks, so it starts/ends a few days outside the month.
-  const from = toIso(startOfWeek(monthStart, { weekStartsOn }))
-  const to = toIso(endOfWeek(endOfMonth(monthStart), { weekStartsOn }))
   const monthFirst = `${thisMonth}-01`
   const monthLast = toIso(endOfMonth(monthStart))
+
+  // Prefetch the months on either side, so ← / → show instantly.
+  const queryClient = useQueryClient()
+  const prevMonth = format(addMonths(monthStart, -1), 'yyyy-MM')
+  const nextMonth = format(addMonths(monthStart, 1), 'yyyy-MM')
+  useEffect(() => {
+    for (const m of [prevMonth, nextMonth]) {
+      const r = calendarRange(m, weekStartsOn)
+      void queryClient.prefetchQuery(scheduleQueries.list({ from: r.from, to: r.to }))
+    }
+  }, [queryClient, prevMonth, nextMonth, weekStartsOn])
 
   const schedulesQuery = useQuery(scheduleQueries.list({ from, to }))
   const allQuery = useQuery(scheduleQueries.list())

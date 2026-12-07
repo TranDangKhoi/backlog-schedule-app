@@ -29,17 +29,8 @@ export type GapMove = {
   newEnd: string
 }
 
-/** Number of play days (days on one of the plan's weekdays) between start and end. */
-function countPlayDays(s: Movable) {
-  let n = 0
-  for (let d = s.startDate; d <= s.endDate; d = addDaysIso(d, 1)) {
-    if (s.weekdays.includes(weekdayOfIso(d))) n++
-  }
-  return n
-}
-
 /** The end date that gives `playDays` play days when starting at `start`. */
-function endAfterPlayDays(start: string, weekdays: number[], playDays: number) {
+export function endAfterPlayDays(start: string, weekdays: number[], playDays: number) {
   let n = 0
   let d = start
   while (true) {
@@ -65,7 +56,7 @@ export function planGapClosing(schedules: Movable[], today: string): GapMove[] {
       let target = dayAfter > tomorrow ? dayAfter : tomorrow
       if (s.notBefore && s.notBefore > target) target = s.notBefore
       if (startDate > target) {
-        const playDays = countPlayDays(s)
+        const playDays = countPlayDays(startDate, endDate, s.weekdays)
         // No play days in range (odd, but possible): keep the same calendar length instead.
         const lengthDays = Math.round((toUtc(endDate) - toUtc(startDate)) / DAY_MS)
         const newEnd =
@@ -82,4 +73,44 @@ export function planGapClosing(schedules: Movable[], today: string): GapMove[] {
   }
 
   return moves
+}
+
+type DateRange = { startDate: string; endDate: string }
+
+/** Plans whose date range shares at least one day with `range`. */
+export const overlapping = <T extends DateRange>(others: T[], range: DateRange) =>
+  others.filter((o) => o.startDate <= range.endDate && o.endDate >= range.startDate)
+
+/** How many play days (matching `weekdays`) a range has, inclusive. */
+export function countPlayDays(start: string, end: string, weekdays: number[]) {
+  let n = 0
+  for (let d = start; d <= end; d = addDaysIso(d, 1)) if (weekdays.includes(weekdayOfIso(d))) n++
+  return n
+}
+
+/**
+ * The earliest range starting on/after `from`, with the same number of play days, that doesn't
+ * overlap any of `others`. Used by "Move to a free slot" in the schedule form.
+ */
+export function findFreeSlot(
+  others: DateRange[],
+  from: string,
+  weekdays: number[],
+  playDays: number,
+): DateRange {
+  let start = from
+  for (;;) {
+    const end =
+      playDays > 0 && weekdays.length ? endAfterPlayDays(start, weekdays, playDays) : start
+    const blocking = overlapping(others, { startDate: start, endDate: end })
+    if (!blocking.length) return { startDate: start, endDate: end }
+    // Jump past the latest-ending plan in the way and try again.
+    start = addDaysIso(
+      blocking
+        .map((b) => b.endDate)
+        .toSorted()
+        .at(-1)!,
+      1,
+    )
+  }
 }

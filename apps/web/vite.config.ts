@@ -1,7 +1,7 @@
-import { fileURLToPath } from 'node:url'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { codeInspectorPlugin } from 'code-inspector-plugin'
+import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 
 export default defineConfig({
@@ -18,6 +18,7 @@ export default defineConfig({
   build: { chunkSizeWarningLimit: 1000 },
   server: {
     port: 5173,
+    open: true,
     // Forward /api calls to the Hono server during development.
     // The API only listens on 127.0.0.1 (not reachable from other computers).
     proxy: { '/api': 'http://127.0.0.1:3001' },

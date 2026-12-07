@@ -100,7 +100,7 @@ export function DashboardPage() {
             </Button>
           </CardContent>
         </Card>
-        <GameFormDialog {...addGame.props} />
+        <GameDialog {...addGame.props} />
       </>
     )
   }
