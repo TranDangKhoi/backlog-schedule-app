@@ -379,7 +379,8 @@ export function GamesPage() {
       </Card>
 
       <SteamImportDialog open={steamImportOpen} onOpenChange={setSteamImportOpen} />
-      <GameFormDialog
+      {/* Adding a game: same tabs, so you can schedule it before saving. */}
+      <GameDialog
         open={dialog.open && action?.kind === 'add'}
         onOpenChange={(o) => !o && close()}
       />

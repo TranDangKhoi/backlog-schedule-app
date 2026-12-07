@@ -1,6 +1,6 @@
 import { PageHeader } from '@/components/app-layout'
 import { GameCover, releaseCountdown } from '@/components/game-badges'
-import { GameFormDialog } from '@/components/game-form-dialog'
+import { GameDialog } from '@/components/game-dialog'
 import { ScheduleFormDialog } from '@/components/schedule-form-dialog'
 import { DashboardSkeleton } from '@/components/skeletons'
 import { Button } from '@/components/ui/button'
@@ -269,7 +269,7 @@ export function DashboardPage() {
         </Card>
       )}
 
-      <GameFormDialog {...addGame.props} />
+      <GameDialog {...addGame.props} />
       <ScheduleFormDialog {...scheduleDialog.props} gameId={scheduleDialog.data} />
     </>
   )
