@@ -1,5 +1,6 @@
-import { blockNonNumericKeys, Field, numberOrNull } from '@/components/field'
+import { blockNonNumericKeys, errorText, Field, numberOrNull } from '@/components/field'
 import { GameCover } from '@/components/game-badges'
+import { PriceTag } from '@/components/price-tag'
 import { GameTitleInput } from '@/components/game-title-input'
 import { GenreInput, PlatformInput } from '@/components/tag-input'
 import { Button } from '@/components/ui/button'
@@ -22,22 +23,29 @@ import {
 import { Textarea } from '@/components/ui/textarea'
 import { api } from '@/lib/api'
 import { PRIORITY_META, STATUS_META } from '@/lib/game-meta'
-import { useCreateGame, useUpdateGame } from '@/lib/queries'
+import { gameQueries, useCreateGame, useUpdateGame } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 import {
   GAME_STATUSES,
+  duplicateMessage,
+  findDuplicate,
   GameInput,
   IsoDate,
   joinTags,
   PRIORITIES,
   splitTags,
+  DISPLAY_CURRENCY,
+  STORE_CURRENCY,
+  type SteamPrice,
   type Game,
   type GameStatus,
   type GameSuggestion,
   type Priority,
+  titleKey,
   type TimeToBeatLookup,
 } from '@backlog/shared'
 import { useForm, useStore } from '@tanstack/react-form'
+import { useQuery } from '@tanstack/react-query'
 import { ExternalLinkIcon, Loader2Icon } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { toast } from 'sonner'
@@ -69,6 +77,9 @@ type TimeToBeatState =
   | { status: 'error' }
   | { status: 'done'; lookup: TimeToBeatLookup }
 
+/** Offered in the price's currency picker: your Steam store's, the one you think in, and USD. */
+const PRICE_CURRENCIES = [STORE_CURRENCY, DISPLAY_CURRENCY, 'USD']
+
 const hltbUrl = (title: string) => `https://howlongtobeat.com/?q=${encodeURIComponent(title)}`
 
 /** Lets a parent (the tabbed dialog) save this form without closing the dialog. */
@@ -89,6 +100,26 @@ export function GameForm({
   footerEnd?: ReactNode
 }) {
   const create = useCreateGame()
+  const { data: allGames = [] } = useQuery(gameQueries.list())
+
+  /**
+   * Title rules plus "no duplicates" (same title or same Steam game as another game). When
+   * editing, only what changed is checked, so a game that already had a twin before this rule
+   * existed can still be saved.
+   */
+  function titleError(title: string, steamAppId: number | null) {
+    const parsed = shape.title.safeParse(title)
+    if (!parsed.success) return errorText(parsed.error.issues)
+    const dup = findDuplicate(
+      allGames,
+      {
+        title: !game || titleKey(title) !== titleKey(game.title) ? title : undefined,
+        steamAppId: !game || steamAppId !== game.steamAppId ? steamAppId : undefined,
+      },
+      game?.id,
+    )
+    return dup ? duplicateMessage(dup) : undefined
+  }
   const update = useUpdateGame()
   const keepOpen = useRef(false)
   const saved = useRef<Game | null>(null)
@@ -104,6 +135,9 @@ export function GameForm({
       coverUrl: game?.coverUrl ?? '',
       steamAppId: game?.steamAppId ?? (null as number | null),
       releaseDate: game?.releaseDate ?? (null as string | null),
+      price: game?.price ?? (null as number | null),
+      priceCurrency: game?.priceCurrency ?? STORE_CURRENCY,
+      salePercent: game?.salePercent ?? 0,
       notes: game?.notes ?? '',
     },
     onSubmit: async ({ value }) => {
@@ -163,6 +197,37 @@ export function GameForm({
     }
   }
 
+  /** Use Steam's price as Steam sells it right now (replaces what's in the fields). */
+  function applySteamPrice(price: SteamPrice) {
+    form.setFieldValue('price', price.initial)
+    form.setFieldValue('priceCurrency', price.currency)
+    form.setFieldValue('salePercent', price.discountPercent)
+  }
+
+  const [loadingPrice, setLoadingPrice] = useState(false)
+  async function fetchSteamPrice() {
+    const appId = form.getFieldValue('steamAppId')
+    if (!appId) return
+    setLoadingPrice(true)
+    try {
+      const details = await api.lookup.steam(appId)
+      if (details.price) applySteamPrice(details.price)
+      else if (details.isFree) {
+        form.setFieldValue('price', 0)
+        form.setFieldValue('salePercent', 0)
+      } else
+        toast.info('Steam has no price for this game yet', {
+          description: details.comingSoon
+            ? "There's no pre-purchase yet. The app checks again every 12 hours and fills it in when Steam publishes one."
+            : 'It may not be sold in your Steam store region.',
+        })
+    } catch {
+      toast.error("Couldn't reach Steam right now")
+    } finally {
+      setLoadingPrice(false)
+    }
+  }
+
   /**
    * Hours to beat from IGDB. `auto` = triggered by picking a Steam game: fills the field
    * with the "normal" time if it's empty, and stays quiet if IGDB isn't set up.
@@ -200,6 +265,11 @@ export function GameForm({
         form.setFieldValue('coverUrl', details.coverUrl)
       if (!form.getFieldValue('genre')) form.setFieldValue('genre', details.genre)
       if (details.releaseDateIso) form.setFieldValue('releaseDate', details.releaseDateIso)
+      // Only into an empty price: a price you typed stays.
+      if (form.getFieldValue('price') == null) {
+        if (details.price) applySteamPrice(details.price)
+        else if (details.isFree) form.setFieldValue('price', 0)
+      }
       if (details.comingSoon)
         toast.info(
           `${details.name} isn't out yet${details.releaseDate ? ` (${details.releaseDate})` : ''}`,
@@ -229,7 +299,17 @@ export function GameForm({
         </DialogDescription>
       </DialogHeader>
 
-      <form.Field name="title" validators={{ onChange: shape.title, onSubmit: shape.title }}>
+      <form.Field
+        name="title"
+        validators={{
+          // Re-checked when a Steam game is picked or unlinked, not only when typing.
+          onChangeListenTo: ['steamAppId'],
+          onChange: ({ value, fieldApi }) =>
+            titleError(value, fieldApi.form.getFieldValue('steamAppId')),
+          onSubmit: ({ value, fieldApi }) =>
+            titleError(value, fieldApi.form.getFieldValue('steamAppId')),
+        }}
+      >
         {(field) => (
           <Field label="Title" htmlFor={field.name} errors={field.state.meta.errors}>
             <GameTitleInput
@@ -239,6 +319,9 @@ export function GameForm({
               onBlur={field.handleBlur}
               onChange={field.handleChange}
               onPick={(s) => void applySteamGame(s)}
+              isInBacklog={(s) =>
+                !!findDuplicate(allGames, { steamAppId: s.steamAppId, title: s.name }, game?.id)
+              }
             />
           </Field>
         )}
@@ -481,6 +564,98 @@ export function GameForm({
               </Field>
             )}
           </form.Field>
+
+          {/* Price: what it costs (in your Steam store's currency), the sale, and what you pay. */}
+          <div className="grid grid-cols-[1fr_6.5rem_6rem] gap-x-3">
+            <form.Field name="price" validators={{ onChange: shape.price.unwrap() }}>
+              {(field) => (
+                <Field label="Price" htmlFor={field.name} errors={field.state.meta.errors}>
+                  <Input
+                    id={field.name}
+                    type="number"
+                    onKeyDown={blockNonNumericKeys}
+                    min={0}
+                    step="any"
+                    value={field.state.value ?? ''}
+                    onChange={(e) => field.handleChange(numberOrNull(e.target.value))}
+                    placeholder="Full price, e.g. 1799"
+                  />
+                </Field>
+              )}
+            </form.Field>
+            <form.Field name="priceCurrency">
+              {(field) => (
+                <Field label="Currency">
+                  <Select value={field.state.value} onValueChange={field.handleChange}>
+                    <SelectTrigger className="w-full" aria-label="Currency">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {/* The game's own currency stays listed even if it's not a usual one. */}
+                      {[...new Set([...PRICE_CURRENCIES, field.state.value])].map((c) => (
+                        <SelectItem key={c} value={c}>
+                          {c}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+              )}
+            </form.Field>
+            <form.Field name="salePercent" validators={{ onChange: shape.salePercent.unwrap() }}>
+              {(field) => (
+                <Field label="Sale %" htmlFor={field.name} errors={field.state.meta.errors}>
+                  <Input
+                    id={field.name}
+                    type="number"
+                    onKeyDown={blockNonNumericKeys}
+                    min={0}
+                    max={100}
+                    step={1}
+                    value={field.state.value || ''}
+                    onChange={(e) => field.handleChange(numberOrNull(e.target.value) ?? 0)}
+                    placeholder="0"
+                  />
+                </Field>
+              )}
+            </form.Field>
+          </div>
+          <form.Subscribe
+            selector={(s) =>
+              [
+                s.values.price,
+                s.values.priceCurrency,
+                s.values.salePercent,
+                s.values.steamAppId,
+              ] as const
+            }
+          >
+            {([price, priceCurrency, salePercent, appId]) => (
+              <div className="-mt-1 mb-1 flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
+                {price != null && salePercent >= 0 && salePercent <= 100 ? (
+                  <span>
+                    You pay{' '}
+                    <PriceTag
+                      game={{ price, priceCurrency, salePercent }}
+                      className="text-sm text-foreground"
+                    />
+                  </span>
+                ) : (
+                  <span>No price yet. Type one, or leave it empty.</span>
+                )}
+                {appId && (
+                  <button
+                    type="button"
+                    disabled={loadingPrice}
+                    className="underline-offset-2 hover:text-foreground hover:underline"
+                    onClick={() => void fetchSteamPrice()}
+                  >
+                    {loadingPrice ? 'Checking Steam…' : 'Get Steam price'}
+                  </button>
+                )}
+              </div>
+            )}
+          </form.Subscribe>
         </div>
       </div>
 

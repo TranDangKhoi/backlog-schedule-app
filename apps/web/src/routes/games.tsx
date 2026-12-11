@@ -1,5 +1,12 @@
 import { PageHeader } from '@/components/app-layout'
-import { GameCover, PriorityLabel, ReleaseBadge, StatusBadge } from '@/components/game-badges'
+import {
+  GameCover,
+  isUnreleased,
+  PriorityLabel,
+  ReleaseBadge,
+  StatusBadge,
+} from '@/components/game-badges'
+import { PriceTag } from '@/components/price-tag'
 import { CloseGapsButton } from '@/components/close-gaps-button'
 import { GameDialog } from '@/components/game-dialog'
 import { TableRowsSkeleton } from '@/components/skeletons'
@@ -109,6 +116,7 @@ export function GamesPage() {
                   {g.title}
                 </Link>
                 <ReleaseBadge releaseDate={g.releaseDate} className="shrink-0" />
+                {isUnreleased(g.releaseDate) && <PriceTag game={g} className="shrink-0 text-xs" />}
               </div>
               <p className="truncate text-xs text-muted-foreground">
                 {[g.platform, g.genre].filter(Boolean).join(' · ') || '—'}

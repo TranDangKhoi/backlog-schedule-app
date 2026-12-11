@@ -21,6 +21,11 @@ export const games = sqliteTable('games', {
   steamAppId: integer('steam_app_id'),
   /** YYYY-MM-DD; in the future = not released yet. */
   releaseDate: text('release_date'),
+  /** Full price in `priceCurrency` units (1799 = ₴1,799); null = unknown. */
+  price: real('price'),
+  priceCurrency: text('price_currency').notNull().default('UAH'),
+  /** 0–100, applied to `price`. */
+  salePercent: integer('sale_percent').notNull().default(0),
   notes: text('notes').notNull().default(''),
   ...timestamps,
   updatedAt: text('updated_at')

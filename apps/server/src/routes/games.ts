@@ -1,4 +1,6 @@
 import {
+  duplicateMessage,
+  findDuplicate,
   GameInput,
   GameUpdate,
   localToday,
@@ -6,14 +8,29 @@ import {
   type Game,
   type GameDetail,
   type GameWithStats,
+  titleKey,
   type Schedule,
 } from '@backlog/shared'
 import { and, asc, desc, eq, gt, lte } from 'drizzle-orm'
 import { Hono } from 'hono'
+import { HTTPException } from 'hono/http-exception'
 import { db, schema } from '../db'
 import { IdParam, notFound, now, validate } from '../lib'
 
 const { games, schedules } = schema
+
+/** The fields duplicates are checked on, for every game. */
+export const duplicateCheckList = () =>
+  db.select({ id: games.id, title: games.title, steamAppId: games.steamAppId }).from(games)
+
+/** 409 Conflict if the title or Steam app is already used by another game. */
+async function refuseDuplicate(
+  candidate: { title?: string; steamAppId?: number | null },
+  ignoreId?: number,
+) {
+  const dup = findDuplicate(await duplicateCheckList(), candidate, ignoreId)
+  if (dup) throw new HTTPException(409, { message: duplicateMessage(dup) })
+}
 
 /**
  * Adds the computed stats to a game. Played hours aren't logged by hand: they're
@@ -66,15 +83,35 @@ export const gamesRoutes = new Hono()
   })
 
   .post('/', validate('json', GameInput), async (c) => {
-    const [game] = await db.insert(games).values(c.req.valid('json')).returning()
+    const input = c.req.valid('json')
+    await refuseDuplicate(input)
+    const [game] = await db.insert(games).values(input).returning()
     return c.json(game, 201)
   })
 
   .patch('/:id', validate('param', IdParam), validate('json', GameUpdate), async (c) => {
     const { id } = c.req.valid('param')
+    const patch = c.req.valid('json')
+    // Only what actually changes is checked, so a game that already had a twin before this
+    // rule existed can still be edited (status, notes…) without being blocked.
+    if (patch.title !== undefined || patch.steamAppId !== undefined) {
+      const [current] = await db.select().from(games).where(eq(games.id, id))
+      if (!current) notFound('Game')
+      // Compared as keys: fixing a typo in case or punctuation isn't a new title.
+      const titleChanged =
+        patch.title !== undefined && titleKey(patch.title) !== titleKey(current.title)
+      const steamChanged = patch.steamAppId !== undefined && patch.steamAppId !== current.steamAppId
+      await refuseDuplicate(
+        {
+          title: titleChanged ? patch.title : undefined,
+          steamAppId: steamChanged ? patch.steamAppId : undefined,
+        },
+        id,
+      )
+    }
     const [game] = await db
       .update(games)
-      .set({ ...c.req.valid('json'), updatedAt: now() })
+      .set({ ...patch, updatedAt: now() })
       .where(eq(games.id, id))
       .returning()
     if (!game) notFound('Game')

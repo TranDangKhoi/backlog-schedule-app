@@ -1,0 +1,32 @@
+import {
+  DISPLAY_CURRENCY,
+  STORE_CURRENCY,
+  type ExchangeRate,
+  type PriceCheckResult,
+} from '@backlog/shared'
+import { Hono } from 'hono'
+import { z } from 'zod'
+import { validate } from '../lib'
+import { exchangeRate, fillUpcomingPrices } from '../prices'
+
+const Currency = z.string().regex(/^[A-Z]{3}$/, 'Use a 3-letter currency code')
+
+export const pricesRoutes = new Hono()
+  /** Exchange rate, e.g. ?from=UAH&to=VND (those are the defaults). */
+  .get(
+    '/rate',
+    validate(
+      'query',
+      z.object({
+        from: Currency.default(STORE_CURRENCY),
+        to: Currency.default(DISPLAY_CURRENCY),
+      }),
+    ),
+    async (c) => {
+      const { from, to } = c.req.valid('query')
+      return c.json<ExchangeRate>(await exchangeRate(from, to))
+    },
+  )
+
+  /** Fill in Steam prices for upcoming games that have none yet (see ../prices.ts). */
+  .post('/check', async (c) => c.json<PriceCheckResult>(await fillUpcomingPrices()))

@@ -6,16 +6,19 @@ import { Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import { logger } from 'hono/logger'
 import { startAutoBackups } from './auto-backup'
+import { startPriceWatch } from './prices'
 import { initDb } from './db'
 import { backupRoutes } from './routes/backup'
 import { gamesRoutes } from './routes/games'
 import { lookupRoutes } from './routes/lookup'
+import { pricesRoutes } from './routes/prices'
 import { schedulesRoutes } from './routes/schedules'
 import { settingsRoutes } from './routes/settings'
 import { steamRoutes } from './routes/steam'
 
 await initDb()
 startAutoBackups()
+startPriceWatch()
 
 const app = new Hono()
 
@@ -52,6 +55,7 @@ app
   .route('/schedules', schedulesRoutes)
   .route('/backup', backupRoutes)
   .route('/lookup', lookupRoutes)
+  .route('/prices', pricesRoutes)
   .route('/settings', settingsRoutes)
   .route('/steam', steamRoutes)
 

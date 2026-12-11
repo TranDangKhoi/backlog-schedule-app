@@ -1,14 +1,16 @@
 import {
   SteamImportInput,
+  titleKey,
   type SteamImportResult,
   type SteamLibrary,
   type SteamOwnedGame,
 } from '@backlog/shared'
-import { isNotNull } from 'drizzle-orm'
+
 import { Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import { db, schema } from '../db'
 import { validate } from '../lib'
+import { duplicateCheckList } from './games'
 import { currentSettings } from './settings'
 
 /**
@@ -74,6 +76,23 @@ type OwnedGames = {
 
 const { games } = schema
 
+/**
+ * The backlog's Steam apps and title keys, for fast duplicate checks over a whole library
+ * (the same rule as `findDuplicate`, without re-normalizing every title for every game).
+ */
+async function backlogIndex() {
+  const rows = await duplicateCheckList()
+  const appIds = new Set(rows.map((r) => r.steamAppId).filter((id) => id != null))
+  const titles = new Set(rows.map((r) => titleKey(r.title)))
+  return {
+    has: (appId: number, title: string) => appIds.has(appId) || titles.has(titleKey(title)),
+    add: (appId: number, title: string) => {
+      appIds.add(appId)
+      titles.add(titleKey(title))
+    },
+  }
+}
+
 export const steamRoutes = new Hono()
   /** Every game on your Steam account, marked if it's already in your backlog. */
   .get('/library', async (c) => {
@@ -82,13 +101,13 @@ export const steamRoutes = new Hono()
     if (!steamId) return c.json<SteamLibrary>({ status: 'no-profile' })
 
     const steamId64 = await resolveSteamId(steamId)
-    const [data, existing] = await Promise.all([
+    const [data, backlog] = await Promise.all([
       steamApi<OwnedGames>('/IPlayerService/GetOwnedGames/v1/', {
         steamid: steamId64,
         include_appinfo: '1',
         include_played_free_games: '1',
       }),
-      db.select({ appId: games.steamAppId }).from(games).where(isNotNull(games.steamAppId)),
+      backlogIndex(),
     ])
     // A private profile (or private "Game details") answers with an empty response.
     if (!data.response.games)
@@ -97,7 +116,6 @@ export const steamRoutes = new Hono()
           'Steam returned no games. Set your profile\'s "Game details" to Public in Steam\'s privacy settings.',
       })
 
-    const inBacklog = new Set(existing.map((e) => e.appId))
     const owned: SteamOwnedGame[] = data.response.games
       .filter((g) => g.name)
       .map((g) => ({
@@ -108,24 +126,22 @@ export const steamRoutes = new Hono()
           ? new Date(g.rtime_last_played * 1000).toISOString().slice(0, 10)
           : null,
         coverUrl: steamCoverUrl(g.appid),
-        inBacklog: inBacklog.has(g.appid),
+        inBacklog: backlog.has(g.appid, g.name!),
       }))
       .toSorted((a, b) => a.name.localeCompare(b.name))
     return c.json<SteamLibrary>({ status: 'ok', steamId64, games: owned })
   })
 
-  /** Add the picked games to the backlog. Games already there (same Steam app) are skipped. */
+  /**
+   * Add the picked games to the backlog. Duplicates are skipped: games already there (same
+   * Steam app or same title, see packages/shared/src/duplicates.ts) and repeats within the pick.
+   */
   .post('/import', validate('json', SteamImportInput), async (c) => {
     const picked = c.req.valid('json').games
-    const existing = await db
-      .select({ appId: games.steamAppId })
-      .from(games)
-      .where(isNotNull(games.steamAppId))
-    const have = new Set(existing.map((e) => e.appId))
-    const seen = new Set<number>()
+    const backlog = await backlogIndex()
     const fresh = picked.filter((g) => {
-      if (have.has(g.steamAppId) || seen.has(g.steamAppId)) return false
-      seen.add(g.steamAppId)
+      if (backlog.has(g.steamAppId, g.name)) return false
+      backlog.add(g.steamAppId, g.name)
       return true
     })
     // Inserted in chunks: SQLite limits how many values one statement can carry.
