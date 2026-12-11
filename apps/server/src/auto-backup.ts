@@ -16,17 +16,19 @@ import { localToday } from '@backlog/shared'
 import { client, dbFile } from './db'
 
 /** Next to the database file: apps/server/data/backups/ */
-export const backupDir = join(dirname(dbFile ?? '.'), 'backups')
+export const backupFolder = join(dirname(dbFile ?? '.'), 'backups')
 const KEEP_DAILY = 14
 const KEEP_BEFORE_RESTORE = 5
-const CHECK_EVERY_MS = 6 * 60 * 60 * 1000
+const CHECK_INTERVAL_MILLISECONDS = 6 * 60 * 60 * 1000
 
 const DAILY = /^backlog-\d{4}-\d{2}-\d{2}\.db$/
 const BEFORE_RESTORE = /^backlog-\d{4}-\d{2}-\d{2}-\d{6}-before-restore\.db$/
 
 function listFiles() {
   try {
-    return readdirSync(backupDir).filter((f) => DAILY.test(f) || BEFORE_RESTORE.test(f))
+    return readdirSync(backupFolder).filter(
+      (fileName) => DAILY.test(fileName) || BEFORE_RESTORE.test(fileName),
+    )
   } catch {
     return []
   }
@@ -34,16 +36,16 @@ function listFiles() {
 
 /** Delete all but the newest `keep` files matching `pattern` (names sort by date). */
 function prune(pattern: RegExp, keep: number) {
-  const old = listFiles()
-    .filter((f) => pattern.test(f))
+  const filesToDelete = listFiles()
+    .filter((fileName) => pattern.test(fileName))
     .toSorted()
     .slice(0, -keep)
-  for (const f of old) rmSync(join(backupDir, f), { force: true })
+  for (const fileName of filesToDelete) rmSync(join(backupFolder, fileName), { force: true })
 }
 
 async function snapshot(fileName: string) {
-  mkdirSync(backupDir, { recursive: true })
-  const target = join(backupDir, fileName).replaceAll("'", "''")
+  mkdirSync(backupFolder, { recursive: true })
+  const target = join(backupFolder, fileName).replaceAll("'", "''")
   await client.execute(`VACUUM INTO '${target}'`)
 }
 
@@ -56,8 +58,8 @@ export async function dailyBackup() {
     await snapshot(name)
     prune(DAILY, KEEP_DAILY)
     console.log(`Automatic backup saved: ${name}`)
-  } catch (err) {
-    console.error('Automatic backup failed:', err)
+  } catch (error) {
+    console.error('Automatic backup failed:', error)
   }
 }
 
@@ -72,15 +74,15 @@ export async function backupBeforeRestore() {
 /** Daily backup now, then re-check every few hours (for servers left running for days). */
 export function startAutoBackups() {
   void dailyBackup()
-  setInterval(() => void dailyBackup(), CHECK_EVERY_MS).unref()
+  setInterval(() => void dailyBackup(), CHECK_INTERVAL_MILLISECONDS).unref()
 }
 
 export function listAutoBackups(): AutoBackupList {
   const backups: AutoBackup[] = listFiles()
     .map((name) => {
-      const stat = statSync(join(backupDir, name))
+      const stat = statSync(join(backupFolder, name))
       return { name, sizeBytes: stat.size, createdAt: stat.mtime.toISOString() }
     })
     .toSorted((a, b) => b.createdAt.localeCompare(a.createdAt))
-  return { folder: backupDir, keepDaily: KEEP_DAILY, backups }
+  return { folder: backupFolder, keepDaily: KEEP_DAILY, backups }
 }

@@ -15,17 +15,19 @@ type SettingsState = Settings & {
 }
 
 /** Pick only the setting values out of the store (no setter functions). */
-export const settingsValues = (s: SettingsState): Settings => ({
-  dailyBudget: s.dailyBudget,
-  weekStartsOn: s.weekStartsOn,
-  theme: s.theme,
-  lastScheduleStart: s.lastScheduleStart,
-  steamId: s.steamId,
+export const settingsValues = (settings: SettingsState): Settings => ({
+  dailyBudget: settings.dailyBudget,
+  weekStartsOn: settings.weekStartsOn,
+  theme: settings.theme,
+  lastScheduleStart: settings.lastScheduleStart,
+  steamId: settings.steamId,
 })
 
 /** Saves to the server. The store is already updated, so the UI doesn't wait for this. */
 function save(patch: SettingsUpdate) {
-  api.settings.update(patch).catch((err: Error) => toast.error(`Setting not saved: ${err.message}`))
+  api.settings
+    .update(patch)
+    .catch((error: Error) => toast.error(`Setting not saved: ${error.message}`))
 }
 
 /**

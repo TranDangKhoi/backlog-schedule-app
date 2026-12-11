@@ -27,10 +27,10 @@ async function planGaps(): Promise<GapMoveWithGame[]> {
     })
     .from(schedules)
     .innerJoin(games, eq(games.id, schedules.gameId))
-  const titles = new Map(rows.map((r) => [r.id, r.gameTitle]))
-  return planGapClosing(rows, localToday()).map((m) => ({
-    ...m,
-    gameTitle: titles.get(m.id) ?? '',
+  const titles = new Map(rows.map((row) => [row.id, row.gameTitle]))
+  return planGapClosing(rows, localToday()).map((move) => ({
+    ...move,
+    gameTitle: titles.get(move.id) ?? '',
   }))
 }
 
@@ -48,25 +48,25 @@ async function releaseConflict(gameId: number, startDate: string) {
 
 export const schedulesRoutes = new Hono()
   /** Preview: which plans would move, and to which dates. Changes nothing. */
-  .get('/gaps', async (c) => c.json(await planGaps()))
+  .get('/gaps', async (context) => context.json(await planGaps()))
 
   /** Apply: move those plans. Recomputed here so it always matches the current data. */
-  .post('/close-gaps', async (c) => {
+  .post('/close-gaps', async (context) => {
     const moves = await planGaps()
-    await db.transaction(async (tx) => {
-      for (const m of moves) {
-        await tx
+    await db.transaction(async (transaction) => {
+      for (const move of moves) {
+        await transaction
           .update(schedules)
-          .set({ startDate: m.newStart, endDate: m.newEnd })
-          .where(eq(schedules.id, m.id))
+          .set({ startDate: move.newStart, endDate: move.newEnd })
+          .where(eq(schedules.id, move.id))
       }
     })
-    return c.json(moves)
+    return context.json(moves)
   })
 
   /** List schedules overlapping [from, to] (both optional), joined with their game. */
-  .get('/', validate('query', DateRangeQuery), async (c) => {
-    const { from, to, gameId } = c.req.valid('query')
+  .get('/', validate('query', DateRangeQuery), async (context) => {
+    const { from, to, gameId } = context.req.valid('query')
     const rows: ScheduleWithGame[] = await db
       .select({
         id: schedules.id,
@@ -92,20 +92,20 @@ export const schedulesRoutes = new Hono()
         ),
       )
       .orderBy(asc(schedules.startDate))
-    return c.json(rows)
+    return context.json(rows)
   })
 
-  .post('/', validate('json', ScheduleInput), async (c) => {
-    const input = c.req.valid('json')
+  .post('/', validate('json', ScheduleInput), async (context) => {
+    const input = context.req.valid('json')
     const conflict = await releaseConflict(input.gameId, input.startDate)
-    if (conflict) return c.json({ error: conflict }, 400)
+    if (conflict) return context.json({ error: conflict }, 400)
     const [schedule] = await db.insert(schedules).values(input).returning()
-    return c.json(schedule, 201)
+    return context.json(schedule, 201)
   })
 
-  .patch('/:id', validate('param', IdParam), validate('json', ScheduleUpdate), async (c) => {
-    const { id } = c.req.valid('param')
-    const patch = c.req.valid('json')
+  .patch('/:id', validate('param', IdParam), validate('json', ScheduleUpdate), async (context) => {
+    const { id } = context.req.valid('param')
+    const patch = context.req.valid('json')
 
     // Partial updates can still produce end < start, so check against the stored row.
     const [existing] = await db.select().from(schedules).where(eq(schedules.id, id))
@@ -113,23 +113,23 @@ export const schedulesRoutes = new Hono()
     const startDate = patch.startDate ?? existing.startDate
     const endDate = patch.endDate ?? existing.endDate
     if (endDate < startDate) {
-      return c.json({ error: 'End date must be on or after start date' }, 400)
+      return context.json({ error: 'End date must be on or after start date' }, 400)
     }
     if (patch.startDate) {
       const conflict = await releaseConflict(existing.gameId, startDate)
-      if (conflict) return c.json({ error: conflict }, 400)
+      if (conflict) return context.json({ error: conflict }, 400)
     }
 
     const [schedule] = await db.update(schedules).set(patch).where(eq(schedules.id, id)).returning()
-    return c.json(schedule)
+    return context.json(schedule)
   })
 
-  .delete('/:id', validate('param', IdParam), async (c) => {
-    const { id } = c.req.valid('param')
+  .delete('/:id', validate('param', IdParam), async (context) => {
+    const { id } = context.req.valid('param')
     const [row] = await db
       .delete(schedules)
       .where(eq(schedules.id, id))
       .returning({ id: schedules.id })
     if (!row) notFound('Schedule')
-    return c.body(null, 204)
+    return context.body(null, 204)
   })

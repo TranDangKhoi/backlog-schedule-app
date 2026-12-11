@@ -49,16 +49,18 @@ export function SettingsPage() {
                 max={24}
                 step={0.5}
                 value={settings.dailyBudget}
-                onChange={(e) => {
-                  const n = e.target.valueAsNumber
-                  if (n > 0 && n <= 24) settings.setDailyBudget(n)
+                onChange={(event) => {
+                  const enteredHours = event.target.valueAsNumber
+                  if (enteredHours > 0 && enteredHours <= 24) settings.setDailyBudget(enteredHours)
                 }}
               />
             </Field>
             <Field label="Week starts on">
               <Select
                 value={String(settings.weekStartsOn)}
-                onValueChange={(v) => settings.setWeekStartsOn(Number(v) as 0 | 1)}
+                onValueChange={(selectedWeekStart) =>
+                  settings.setWeekStartsOn(Number(selectedWeekStart) as 0 | 1)
+                }
               >
                 <SelectTrigger className="w-full">
                   <SelectValue />
@@ -70,7 +72,10 @@ export function SettingsPage() {
               </Select>
             </Field>
             <Field label="Theme">
-              <Select value={settings.theme} onValueChange={(v) => settings.setTheme(v as Theme)}>
+              <Select
+                value={settings.theme}
+                onValueChange={(selectedTheme) => settings.setTheme(selectedTheme as Theme)}
+              >
                 <SelectTrigger className="w-full">
                   <SelectValue />
                 </SelectTrigger>
@@ -92,22 +97,24 @@ export function SettingsPage() {
 }
 
 function SteamCard() {
-  const steamId = useSettings((s) => s.steamId)
-  const qc = useQueryClient()
+  const steamId = useSettings((settings) => settings.steamId)
+  const queryClient = useQueryClient()
   const syncOwned = useMutation({
     mutationFn: api.steam.syncOwned,
-    onSuccess: (r) => {
-      if (r.status === 'not-configured')
+    onSuccess: (syncResult) => {
+      if (syncResult.status === 'not-configured')
         toast.error('No Steam Web API key', {
           description: 'Add STEAM_API_KEY to apps/server/.env and restart the app.',
         })
-      else if (r.status === 'no-profile') toast.error('Enter your Steam profile first')
-      else if (r.marked)
-        toast.success(`Marked ${r.marked} game${r.marked === 1 ? '' : 's'} as bought`)
+      else if (syncResult.status === 'no-profile') toast.error('Enter your Steam profile first')
+      else if (syncResult.marked)
+        toast.success(
+          `Marked ${syncResult.marked} game${syncResult.marked === 1 ? '' : 's'} as bought`,
+        )
       else toast.info('Nothing new: every game from your Steam library is already marked as bought')
-      return qc.invalidateQueries()
+      return queryClient.invalidateQueries()
     },
-    onError: (e) => toast.error(e.message),
+    onError: (error) => toast.error(error.message),
   })
   return (
     <Card>
@@ -148,14 +155,14 @@ function SteamCard() {
 
 /** Saved when you leave the field, not on every keystroke. */
 function SteamIdInput({ saved }: { saved: string }) {
-  const setSteamId = useSettings((s) => s.setSteamId)
+  const setSteamId = useSettings((settings) => settings.setSteamId)
   const [draft, setDraft] = useState(saved)
   return (
     <Input
       id="steam-id"
       value={draft}
       placeholder="https://steamcommunity.com/id/yourname"
-      onChange={(e) => setDraft(e.target.value)}
+      onChange={(event) => setDraft(event.target.value)}
       onBlur={() => draft.trim() !== saved && setSteamId(draft.trim())}
     />
   )
@@ -182,16 +189,16 @@ function AutoBackups() {
         <p className="text-muted-foreground">None yet.</p>
       ) : (
         <ul className="grid gap-1">
-          {data.backups.slice(0, 5).map((b) => (
-            <li key={b.name} className="flex justify-between gap-2 text-xs">
+          {data.backups.slice(0, 5).map((backup) => (
+            <li key={backup.name} className="flex justify-between gap-2 text-xs">
               <span className="truncate">
-                {new Date(b.createdAt).toLocaleString()}
-                {b.name.includes('before-restore') && (
+                {new Date(backup.createdAt).toLocaleString()}
+                {backup.name.includes('before-restore') && (
                   <span className="text-muted-foreground"> · before an import</span>
                 )}
               </span>
               <span className="shrink-0 text-muted-foreground tabular-nums">
-                {formatSize(b.sizeBytes)}
+                {formatSize(backup.sizeBytes)}
               </span>
             </li>
           ))}
@@ -205,18 +212,20 @@ function AutoBackups() {
 }
 
 function BackupCard() {
-  const qc = useQueryClient()
+  const queryClient = useQueryClient()
   const fileInput = useRef<HTMLInputElement>(null)
   const [pending, setPending] = useState<BackupFile | null>(null)
 
   const restore = useMutation({
     mutationFn: api.backup.import,
-    onSuccess: (r) => {
-      toast.success(`Restored ${r.games} games and ${r.schedules} schedules`)
+    onSuccess: (restoreResult) => {
+      toast.success(
+        `Restored ${restoreResult.games} games and ${restoreResult.schedules} schedules`,
+      )
       setPending(null)
-      return qc.invalidateQueries()
+      return queryClient.invalidateQueries()
     },
-    onError: (e) => toast.error(e.message),
+    onError: (error) => toast.error(error.message),
   })
 
   async function onFile(file: File) {
@@ -224,8 +233,8 @@ function BackupCard() {
       const parsed = BackupFile.safeParse(JSON.parse(await file.text()))
       if (!parsed.success) throw new Error('This file is not a valid backup')
       setPending(parsed.data)
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Could not read the file')
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not read the file')
     } finally {
       if (fileInput.current) fileInput.current.value = ''
     }
@@ -255,7 +264,7 @@ function BackupCard() {
             type="file"
             accept="application/json,.json"
             className="hidden"
-            onChange={(e) => e.target.files?.[0] && void onFile(e.target.files[0])}
+            onChange={(event) => event.target.files?.[0] && void onFile(event.target.files[0])}
           />
           {pending && (
             <ConfirmDialog

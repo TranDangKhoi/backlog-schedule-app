@@ -43,26 +43,26 @@ const route = getRouteApi('/calendar')
 const MAX_CHIPS = 3
 const NO_SCHEDULES: ScheduleWithGame[] = []
 
-const formatRange = (s: { startDate: string; endDate: string }) =>
-  `${formatDay(s.startDate, 'MMM d')} – ${formatDay(s.endDate, 'MMM d')}`
+const formatRange = (dateRange: { startDate: string; endDate: string }) =>
+  `${formatDay(dateRange.startDate, 'MMM d')} – ${formatDay(dateRange.endDate, 'MMM d')}`
 
 /** "Playing now", "Starts in 3 days", "Done"… relative to today. */
-function phaseLabel(s: { startDate: string; endDate: string }, today: string) {
+function phaseLabel(dateRange: { startDate: string; endDate: string }, today: string) {
   const days = (iso: string) => differenceInCalendarDays(parseISO(iso), parseISO(today))
-  if (s.endDate < today) return 'Done'
-  if (s.startDate > today) {
-    const n = days(s.startDate)
-    return n === 1 ? 'Starts tomorrow' : `Starts in ${n} days`
+  if (dateRange.endDate < today) return 'Done'
+  if (dateRange.startDate > today) {
+    const daysUntilStart = days(dateRange.startDate)
+    return daysUntilStart === 1 ? 'Starts tomorrow' : `Starts in ${daysUntilStart} days`
   }
-  const left = days(s.endDate)
+  const left = days(dateRange.endDate)
   return left === 0 ? 'Last day today' : `Playing now · ${left} day${left > 1 ? 's' : ''} left`
 }
 
 export function CalendarPage() {
   const { month, game: focusedGame } = route.useSearch()
   const navigate = useNavigate({ from: '/calendar' })
-  const budget = useSettings((s) => s.dailyBudget)
-  const weekStartsOn = useSettings((s) => s.weekStartsOn)
+  const budget = useSettings((settings) => settings.dailyBudget)
+  const weekStartsOn = useSettings((settings) => settings.weekStartsOn)
   const scheduleDialog = useDialog<string | undefined>()
   // Hovering a game (chip or legend) highlights all of its days; clicking pins it (in the URL).
   const [hoveredGame, setHoveredGame] = useState<number | null>(null)
@@ -80,14 +80,16 @@ export function CalendarPage() {
 
   // Prefetch the months on either side, so ← / → show instantly.
   const queryClient = useQueryClient()
-  const prevMonth = format(addMonths(monthStart, -1), 'yyyy-MM')
+  const previousMonth = format(addMonths(monthStart, -1), 'yyyy-MM')
   const nextMonth = format(addMonths(monthStart, 1), 'yyyy-MM')
   useEffect(() => {
-    for (const m of [prevMonth, nextMonth]) {
-      const r = calendarRange(m, weekStartsOn)
-      void queryClient.prefetchQuery(scheduleQueries.list({ from: r.from, to: r.to }))
+    for (const monthKey of [previousMonth, nextMonth]) {
+      const monthRange = calendarRange(monthKey, weekStartsOn)
+      void queryClient.prefetchQuery(
+        scheduleQueries.list({ from: monthRange.from, to: monthRange.to }),
+      )
     }
-  }, [queryClient, prevMonth, nextMonth, weekStartsOn])
+  }, [queryClient, previousMonth, nextMonth, weekStartsOn])
 
   const schedulesQuery = useQuery(scheduleQueries.list({ from, to }))
   const allQuery = useQuery(scheduleQueries.list())
@@ -95,31 +97,32 @@ export function CalendarPage() {
   const schedules = schedulesQuery.data ?? NO_SCHEDULES
   const allSchedules = allQuery.data ?? NO_SCHEDULES
   const days = dailyLoad(schedules, from, to)
-  const monthDays = days.filter((d) => d.date.startsWith(thisMonth))
-  const monthTotal = monthDays.reduce((sum, d) => sum + d.total, 0)
+  const monthDays = days.filter((day) => day.date.startsWith(thisMonth))
+  const monthTotal = monthDays.reduce((sum, day) => sum + day.total, 0)
 
   // Plans that touch this month, with the hours each adds this month.
   const hoursThisMonth = new Map<number, number>()
-  for (const d of monthDays)
-    for (const s of d.items)
-      hoursThisMonth.set(s.id, (hoursThisMonth.get(s.id) ?? 0) + s.hoursPerDay)
+  for (const day of monthDays)
+    for (const plan of day.items)
+      hoursThisMonth.set(plan.id, (hoursThisMonth.get(plan.id) ?? 0) + plan.hoursPerDay)
   const monthPlans = schedules
-    .filter((s) => s.startDate <= monthLast && s.endDate >= monthFirst)
+    .filter((plan) => plan.startDate <= monthLast && plan.endDate >= monthFirst)
     .toSorted((a, b) => a.startDate.localeCompare(b.startDate))
 
-  const setMonth = (m: string | undefined) =>
-    void navigate({ search: (prev) => ({ ...prev, month: m }) })
-  const shiftMonth = (n: number) => setMonth(format(addMonths(monthStart, n), 'yyyy-MM'))
+  const setMonth = (monthKey: string | undefined) =>
+    void navigate({ search: (previousSearch) => ({ ...previousSearch, month: monthKey }) })
+  const shiftMonth = (monthsToShift: number) =>
+    setMonth(format(addMonths(monthStart, monthsToShift), 'yyyy-MM'))
   const goToday = () => setMonth(undefined)
   const setFocus = (gameId: number | undefined) =>
-    void navigate({ search: (prev) => ({ ...prev, game: gameId }) })
+    void navigate({ search: (previousSearch) => ({ ...previousSearch, game: gameId }) })
 
   /** Jump to the month where a game's current (or next, or last) plan is, and highlight it. */
   const jumpToGame = (gameId: number) => {
     const plans = allSchedules
-      .filter((s) => s.gameId === gameId)
+      .filter((plan) => plan.gameId === gameId)
       .toSorted((a, b) => a.startDate.localeCompare(b.startDate))
-    const target = plans.find((p) => p.endDate >= today) ?? plans.at(-1)
+    const target = plans.find((plan) => plan.endDate >= today) ?? plans.at(-1)
     if (!target) return
     const iso =
       target.startDate > today ? target.startDate : target.endDate < today ? target.endDate : today
@@ -128,17 +131,17 @@ export function CalendarPage() {
 
   // Keyboard: ← / → change month, T jumps to today, Esc clears the highlight.
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return
-      const target = e.target as HTMLElement | null
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return
+      const target = event.target as HTMLElement | null
       if (target?.closest('input, textarea, select, [contenteditable="true"]')) return
       if (document.querySelector('[role="dialog"], [role="listbox"], [role="menu"]')) return
-      if (e.key === 'ArrowLeft') shiftMonth(-1)
-      else if (e.key === 'ArrowRight') shiftMonth(1)
-      else if (e.key === 't' || e.key === 'T') goToday()
-      else if (e.key === 'Escape') setFocus(undefined)
-      else if (e.key === '/') {
-        e.preventDefault() // don't type the "/" into the search box
+      if (event.key === 'ArrowLeft') shiftMonth(-1)
+      else if (event.key === 'ArrowRight') shiftMonth(1)
+      else if (event.key === 't' || event.key === 'T') goToday()
+      else if (event.key === 'Escape') setFocus(undefined)
+      else if (event.key === '/') {
+        event.preventDefault() // don't type the "/" into the search box
         setFinderOpen(true)
       }
     }
@@ -149,11 +152,12 @@ export function CalendarPage() {
   // Every game that has a plan, for the "Find a game" search, with the plan that matters
   // most right now (the current or next one, else the last one).
   const plansByGame = new Map<number, ScheduleWithGame[]>()
-  for (const s of allSchedules) plansByGame.set(s.gameId, [...(plansByGame.get(s.gameId) ?? []), s])
+  for (const plan of allSchedules)
+    plansByGame.set(plan.gameId, [...(plansByGame.get(plan.gameId) ?? []), plan])
   const scheduledGames = [...plansByGame.values()]
     .map((plans) => {
       const sorted = plans.toSorted((a, b) => a.startDate.localeCompare(b.startDate))
-      const plan = sorted.find((p) => p.endDate >= today) ?? sorted.at(-1)!
+      const plan = sorted.find((candidatePlan) => candidatePlan.endDate >= today) ?? sorted.at(-1)!
       return { id: plan.gameId, title: plan.gameTitle, coverUrl: plan.gameCoverUrl, plan }
     })
     // Upcoming/current first (soonest on top), finished games last.
@@ -164,11 +168,14 @@ export function CalendarPage() {
     )
   const focusedPlans = focusedGame
     ? allSchedules
-        .filter((s) => s.gameId === focusedGame)
+        .filter((plan) => plan.gameId === focusedGame)
         .toSorted((a, b) => a.startDate.localeCompare(b.startDate))
     : []
 
-  const weekdayHeaders = Array.from({ length: 7 }, (_, i) => (i + weekStartsOn) % 7)
+  const weekdayHeaders = Array.from(
+    { length: 7 },
+    (_, columnIndex) => (columnIndex + weekStartsOn) % 7,
+  )
 
   return (
     <>
@@ -240,23 +247,26 @@ export function CalendarPage() {
           >
             {focusedPlans[0]!.gameTitle}
           </Link>
-          {focusedPlans.map((p) => (
+          {focusedPlans.map((plan) => (
             <button
-              key={p.id}
+              key={plan.id}
               type="button"
               className={cn(
                 'rounded px-1.5 py-0.5 text-muted-foreground hover:bg-muted hover:text-foreground',
-                p.startDate <= monthLast && p.endDate >= monthFirst && 'text-foreground',
+                plan.startDate <= monthLast && plan.endDate >= monthFirst && 'text-foreground',
               )}
               onClick={() =>
                 setMonth(
-                  (p.startDate <= today && p.endDate >= today ? today : p.startDate).slice(0, 7),
+                  (plan.startDate <= today && plan.endDate >= today ? today : plan.startDate).slice(
+                    0,
+                    7,
+                  ),
                 )
               }
               title="Show this plan"
             >
-              {formatRange(p)} · {formatHours(p.hoursPerDay)}/day ·{' '}
-              <span className="text-xs">{phaseLabel(p, today)}</span>
+              {formatRange(plan)} · {formatHours(plan.hoursPerDay)}/day ·{' '}
+              <span className="text-xs">{phaseLabel(plan, today)}</span>
             </button>
           ))}
           <Button
@@ -274,9 +284,15 @@ export function CalendarPage() {
 
       <Card className="gap-0 overflow-hidden py-0">
         <div className="grid grid-cols-7 border-b bg-muted/50 text-center text-xs font-medium text-muted-foreground">
-          {weekdayHeaders.map((d) => (
-            <div key={d} className={cn('py-2', (d === 0 || d === 6) && 'text-foreground/70')}>
-              {WEEKDAY_LABELS[d]}
+          {weekdayHeaders.map((weekdayNumber) => (
+            <div
+              key={weekdayNumber}
+              className={cn(
+                'py-2',
+                (weekdayNumber === 0 || weekdayNumber === 6) && 'text-foreground/70',
+              )}
+            >
+              {WEEKDAY_LABELS[weekdayNumber]}
             </div>
           ))}
         </div>
@@ -287,7 +303,8 @@ export function CalendarPage() {
             const over = day.total > budget
             // Scheduled days up to today count as played automatically.
             const played = day.date <= today ? day.total : 0
-            const hasActive = activeGame != null && day.items.some((s) => s.gameId === activeGame)
+            const hasActive =
+              activeGame != null && day.items.some((plan) => plan.gameId === activeGame)
             // Keep the pinned game visible even when the day is crowded. Only the pinned one:
             // reordering on hover would move a different chip under the mouse and flicker.
             const items = focusedGame
@@ -341,13 +358,13 @@ export function CalendarPage() {
                 </div>
                 {loading && inMonth && <Skeleton className="h-4 w-full" />}
                 <div className="grid gap-0.5">
-                  {items.slice(0, MAX_CHIPS).map((s) => (
+                  {items.slice(0, MAX_CHIPS).map((plan) => (
                     <PlanChip
-                      key={s.id}
-                      plan={s}
+                      key={plan.id}
+                      plan={plan}
                       date={day.date}
-                      dimmed={activeGame != null && s.gameId !== activeGame}
-                      active={s.gameId === activeGame}
+                      dimmed={activeGame != null && plan.gameId !== activeGame}
+                      active={plan.gameId === activeGame}
                       onHover={setHoveredGame}
                     />
                   ))}
@@ -363,8 +380,13 @@ export function CalendarPage() {
                       </PopoverTrigger>
                       <PopoverContent className="w-64 gap-1" align="start">
                         <p className="px-1 text-xs font-medium">{formatDay(day.date)}</p>
-                        {items.map((s) => (
-                          <PlanChip key={s.id} plan={s} date={day.date} onHover={setHoveredGame} />
+                        {items.map((plan) => (
+                          <PlanChip
+                            key={plan.id}
+                            plan={plan}
+                            date={day.date}
+                            onHover={setHoveredGame}
+                          />
                         ))}
                       </PopoverContent>
                     </Popover>
@@ -407,40 +429,44 @@ export function CalendarPage() {
           </p>
         ) : (
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {monthPlans.map((s) => {
-              const pinned = focusedGame === s.gameId
+            {monthPlans.map((plan) => {
+              const pinned = focusedGame === plan.gameId
               return (
                 <div
-                  key={s.id}
+                  key={plan.id}
                   className={cn(
                     'flex items-center gap-3 rounded-lg border p-2 transition-colors hover:bg-muted/50',
                     pinned && 'border-primary/50 bg-primary/5',
                   )}
-                  onMouseEnter={() => setHoveredGame(s.gameId)}
+                  onMouseEnter={() => setHoveredGame(plan.gameId)}
                   onMouseLeave={() => setHoveredGame(null)}
                 >
                   <button
                     type="button"
                     className="flex min-w-0 flex-1 items-center gap-3 text-left"
-                    onClick={() => setFocus(pinned ? undefined : s.gameId)}
+                    onClick={() => setFocus(pinned ? undefined : plan.gameId)}
                     aria-pressed={pinned}
                     title={pinned ? 'Clear highlight' : 'Highlight on the calendar'}
                   >
-                    <GameCover url={s.gameCoverUrl} title={s.gameTitle} className="h-11 w-20" />
+                    <GameCover
+                      url={plan.gameCoverUrl}
+                      title={plan.gameTitle}
+                      className="h-11 w-20"
+                    />
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-medium">{s.gameTitle}</p>
+                      <p className="truncate text-sm font-medium">{plan.gameTitle}</p>
                       <p className="truncate text-xs text-muted-foreground">
-                        {formatRange(s)} · {formatHours(s.hoursPerDay)}/day,{' '}
-                        {describeWeekdays(s.weekdays)}
+                        {formatRange(plan)} · {formatHours(plan.hoursPerDay)}/day,{' '}
+                        {describeWeekdays(plan.weekdays)}
                       </p>
                       <p className="truncate text-xs text-muted-foreground">
-                        {phaseLabel(s, today)} · {formatHours(hoursThisMonth.get(s.id) ?? 0)} this
-                        month
+                        {phaseLabel(plan, today)} · {formatHours(hoursThisMonth.get(plan.id) ?? 0)}{' '}
+                        this month
                       </p>
                     </div>
                   </button>
                   <Button variant="ghost" size="icon-sm" aria-label="Open game" asChild>
-                    <Link to="/games/$gameId" params={{ gameId: s.gameId }}>
+                    <Link to="/games/$gameId" params={{ gameId: plan.gameId }}>
                       <ExternalLinkIcon />
                     </Link>
                   </Button>
@@ -468,7 +494,7 @@ export function CalendarPage() {
 
 /** One game on one day. Shows where the plan starts/ends so a run of days reads as one block. */
 function PlanChip({
-  plan: s,
+  plan,
   date,
   dimmed,
   active,
@@ -480,27 +506,27 @@ function PlanChip({
   active?: boolean
   onHover: (gameId: number | null) => void
 }) {
-  const marker = date === s.startDate ? 'Start' : date === s.endDate ? 'End' : null
+  const marker = date === plan.startDate ? 'Start' : date === plan.endDate ? 'End' : null
   return (
     <Link
       to="/games/$gameId"
-      params={{ gameId: s.gameId }}
+      params={{ gameId: plan.gameId }}
       className={cn(
         'flex items-center gap-1 truncate rounded px-1 py-0.5 text-xs transition-opacity hover:bg-muted',
         dimmed && 'opacity-30',
         active && 'bg-background font-medium shadow-xs ring-1 ring-border',
       )}
-      title={`${s.gameTitle} · ${formatHours(s.hoursPerDay)}/day · ${formatRange(s)}`}
-      onMouseEnter={() => onHover(s.gameId)}
+      title={`${plan.gameTitle} · ${formatHours(plan.hoursPerDay)}/day · ${formatRange(plan)}`}
+      onMouseEnter={() => onHover(plan.gameId)}
       onMouseLeave={() => onHover(null)}
     >
-      <GameThumb gameId={s.gameId} url={s.gameCoverUrl} className="h-3.5 w-6" />
-      <span className="truncate">{s.gameTitle}</span>
+      <GameThumb gameId={plan.gameId} url={plan.gameCoverUrl} className="h-3.5 w-6" />
+      <span className="truncate">{plan.gameTitle}</span>
       <span className="ml-auto shrink-0 text-muted-foreground">
         {marker ? (
           <span className="text-[10px] font-medium tracking-wide uppercase">{marker}</span>
         ) : (
-          formatHours(s.hoursPerDay)
+          formatHours(plan.hoursPerDay)
         )}
       </span>
     </Link>
@@ -517,9 +543,9 @@ function MonthPicker({ value, onChange }: { value: Date; onChange: (month: strin
   return (
     <Popover
       open={open}
-      onOpenChange={(o) => {
-        setOpen(o)
-        if (o) setYear(value.getFullYear())
+      onOpenChange={(isOpen) => {
+        setOpen(isOpen)
+        if (isOpen) setYear(value.getFullYear())
       }}
     >
       <PopoverTrigger asChild>
@@ -535,7 +561,7 @@ function MonthPicker({ value, onChange }: { value: Date; onChange: (month: strin
             variant="ghost"
             size="icon-sm"
             aria-label="Previous year"
-            onClick={() => setYear((y) => y - 1)}
+            onClick={() => setYear((previousYear) => previousYear - 1)}
           >
             <ChevronLeftIcon />
           </Button>
@@ -544,26 +570,26 @@ function MonthPicker({ value, onChange }: { value: Date; onChange: (month: strin
             variant="ghost"
             size="icon-sm"
             aria-label="Next year"
-            onClick={() => setYear((y) => y + 1)}
+            onClick={() => setYear((previousYear) => previousYear + 1)}
           >
             <ChevronRightIcon />
           </Button>
         </div>
         <div className="grid grid-cols-3 gap-1">
-          {Array.from({ length: 12 }, (_, i) => {
-            const m = `${year}-${String(i + 1).padStart(2, '0')}`
+          {Array.from({ length: 12 }, (_, monthIndex) => {
+            const monthKey = `${year}-${String(monthIndex + 1).padStart(2, '0')}`
             return (
               <Button
-                key={m}
+                key={monthKey}
                 size="sm"
-                variant={m === current ? 'default' : 'ghost'}
-                className={cn(m === now && m !== current && 'ring-1 ring-primary/40')}
+                variant={monthKey === current ? 'default' : 'ghost'}
+                className={cn(monthKey === now && monthKey !== current && 'ring-1 ring-primary/40')}
                 onClick={() => {
-                  onChange(m)
+                  onChange(monthKey)
                   setOpen(false)
                 }}
               >
-                {format(new Date(year, i, 1), 'MMM')}
+                {format(new Date(year, monthIndex, 1), 'MMM')}
               </Button>
             )
           })}
@@ -626,32 +652,34 @@ function GameFinder({
   onPick: (gameId: number) => void
 }) {
   const [query, setQuery] = useState('')
-  const [index, setIndex] = useState(0)
+  const [highlightedIndex, setHighlightedIndex] = useState(0)
   const listRef = useRef<HTMLDivElement>(null)
 
-  const q = normalize(query)
-  const results = q ? games.filter((g) => normalize(g.title).includes(q)) : games
-  const current = games.find((g) => g.id === selected)
+  const searchTerm = normalize(query)
+  const results = searchTerm
+    ? games.filter((game) => normalize(game.title).includes(searchTerm))
+    : games
+  const current = games.find((game) => game.id === selected)
 
-  const pick = (g: FinderGame) => {
-    onPick(g.id)
+  const pick = (game: FinderGame) => {
+    onPick(game.id)
     onOpenChange(false)
   }
   const move = (delta: number) => {
     if (!results.length) return
-    const next = (index + delta + results.length) % results.length
-    setIndex(next)
+    const next = (highlightedIndex + delta + results.length) % results.length
+    setHighlightedIndex(next)
     listRef.current?.children[next]?.scrollIntoView({ block: 'nearest' })
   }
 
   return (
     <Popover
       open={open}
-      onOpenChange={(o) => {
-        onOpenChange(o)
-        if (o) {
+      onOpenChange={(isOpen) => {
+        onOpenChange(isOpen)
+        if (isOpen) {
           setQuery('')
-          setIndex(0)
+          setHighlightedIndex(0)
         }
       }}
     >
@@ -686,20 +714,20 @@ function GameFinder({
             value={query}
             placeholder="Search your scheduled games…"
             className="h-10 border-0 bg-transparent px-0 shadow-none focus-visible:ring-0 dark:bg-transparent"
-            onChange={(e) => {
-              setQuery(e.target.value)
-              setIndex(0)
+            onChange={(event) => {
+              setQuery(event.target.value)
+              setHighlightedIndex(0)
             }}
-            onKeyDown={(e) => {
-              if (e.key === 'ArrowDown') {
-                e.preventDefault()
+            onKeyDown={(event) => {
+              if (event.key === 'ArrowDown') {
+                event.preventDefault()
                 move(1)
-              } else if (e.key === 'ArrowUp') {
-                e.preventDefault()
+              } else if (event.key === 'ArrowUp') {
+                event.preventDefault()
                 move(-1)
-              } else if (e.key === 'Enter' && results[index]) {
-                e.preventDefault()
-                pick(results[index])
+              } else if (event.key === 'Enter' && results[highlightedIndex]) {
+                event.preventDefault()
+                pick(results[highlightedIndex])
               }
             }}
           />
@@ -710,26 +738,30 @@ function GameFinder({
               No scheduled game matches “{query}”.
             </p>
           )}
-          {results.map((g, i) => (
+          {results.map((game, resultIndex) => (
             <button
-              key={g.id}
+              key={game.id}
               type="button"
               role="option"
-              aria-selected={i === index}
+              aria-selected={resultIndex === highlightedIndex}
               className={cn(
                 'flex w-full items-center gap-3 rounded-md px-2 py-1.5 text-left',
-                i === index && 'bg-muted',
+                resultIndex === highlightedIndex && 'bg-muted',
               )}
-              onMouseMove={() => setIndex(i)}
-              onClick={() => pick(g)}
+              onMouseMove={() => setHighlightedIndex(resultIndex)}
+              onClick={() => pick(game)}
             >
-              <GameCover url={g.coverUrl} title={g.title} className="h-9 w-[4.25rem] rounded" />
+              <GameCover
+                url={game.coverUrl}
+                title={game.title}
+                className="h-9 w-[4.25rem] rounded"
+              />
               <div className="min-w-0 flex-1">
-                <p className={cn('truncate text-sm', g.id === selected && 'font-medium')}>
-                  {g.title}
+                <p className={cn('truncate text-sm', game.id === selected && 'font-medium')}>
+                  {game.title}
                 </p>
                 <p className="truncate text-xs text-muted-foreground">
-                  {formatRange(g.plan)} · {phaseLabel(g.plan, today)}
+                  {formatRange(game.plan)} · {phaseLabel(game.plan, today)}
                 </p>
               </div>
             </button>

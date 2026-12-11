@@ -34,7 +34,10 @@ export const PlanDate = z
   .string()
   .min(1, 'Pick a date')
   .pipe(IsoDate)
-  .refine((d) => d >= MIN_PLAN_DATE && d <= MAX_PLAN_DATE, 'Pick a date between 2000 and 2100')
+  .refine(
+    (date) => date >= MIN_PLAN_DATE && date <= MAX_PLAN_DATE,
+    'Pick a date between 2000 and 2100',
+  )
 
 /** 0 = Sunday … 6 = Saturday (same as JS `Date.getDay()`). */
 export const Weekday = z.number().int().min(0).max(6)
@@ -77,21 +80,21 @@ const gameFields = z.object({
   notes: z.string().max(5000),
 })
 
-const f = gameFields.shape
+const fieldSchemas = gameFields.shape
 export const GameInput = gameFields.extend({
-  platform: f.platform.default(''),
-  genre: f.genre.default(''),
-  status: f.status.default('backlog'),
-  priority: f.priority.default('medium'),
-  estimatedHours: f.estimatedHours.default(null),
-  coverUrl: f.coverUrl.default(''),
-  steamAppId: f.steamAppId.default(null),
-  releaseDate: f.releaseDate.default(null),
-  price: f.price.default(null),
-  priceCurrency: f.priceCurrency.default(STORE_CURRENCY),
-  salePercent: f.salePercent.default(0),
-  owned: f.owned.default(false),
-  notes: f.notes.default(''),
+  platform: fieldSchemas.platform.default(''),
+  genre: fieldSchemas.genre.default(''),
+  status: fieldSchemas.status.default('backlog'),
+  priority: fieldSchemas.priority.default('medium'),
+  estimatedHours: fieldSchemas.estimatedHours.default(null),
+  coverUrl: fieldSchemas.coverUrl.default(''),
+  steamAppId: fieldSchemas.steamAppId.default(null),
+  releaseDate: fieldSchemas.releaseDate.default(null),
+  price: fieldSchemas.price.default(null),
+  priceCurrency: fieldSchemas.priceCurrency.default(STORE_CURRENCY),
+  salePercent: fieldSchemas.salePercent.default(0),
+  owned: fieldSchemas.owned.default(false),
+  notes: fieldSchemas.notes.default(''),
 })
 export type GameInput = z.input<typeof GameInput>
 
@@ -130,8 +133,8 @@ const scheduleFields = z.object({
   note: noteField.default(''),
 })
 
-const endAfterStart = (s: { startDate?: string; endDate?: string }) =>
-  !s.startDate || !s.endDate || s.endDate >= s.startDate
+const endAfterStart = (dateRange: { startDate?: string; endDate?: string }) =>
+  !dateRange.startDate || !dateRange.endDate || dateRange.endDate >= dateRange.startDate
 
 export const ScheduleInput = scheduleFields.refine(endAfterStart, {
   message: 'End date must be on or after start date',

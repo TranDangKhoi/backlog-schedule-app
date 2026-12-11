@@ -7,7 +7,7 @@ import { HTTPException } from 'hono/http-exception'
 import { logger } from 'hono/logger'
 import { startAutoBackups } from './auto-backup'
 import { startPriceWatch } from './prices'
-import { initDb } from './db'
+import { initDatabase } from './db'
 import { backupRoutes } from './routes/backup'
 import { gamesRoutes } from './routes/games'
 import { lookupRoutes } from './routes/lookup'
@@ -16,7 +16,7 @@ import { schedulesRoutes } from './routes/schedules'
 import { settingsRoutes } from './routes/settings'
 import { startOwnedWatch, steamRoutes } from './routes/steam'
 
-await initDb()
+await initDatabase()
 startAutoBackups()
 startPriceWatch()
 startOwnedWatch()
@@ -42,16 +42,16 @@ const isLocal = (hostOrUrl: string | undefined) => {
     return false
   }
 }
-app.use(async (c, next) => {
-  if (!isLocal(c.req.header('host'))) return c.json({ error: 'Forbidden' }, 403)
-  const origin = c.req.header('origin')
-  if (origin && !isLocal(origin)) return c.json({ error: 'Forbidden' }, 403)
+app.use(async (context, next) => {
+  if (!isLocal(context.req.header('host'))) return context.json({ error: 'Forbidden' }, 403)
+  const origin = context.req.header('origin')
+  if (origin && !isLocal(origin)) return context.json({ error: 'Forbidden' }, 403)
   await next()
 })
 
 app
   .basePath('/api')
-  .get('/health', (c) => c.json({ ok: true }))
+  .get('/health', (context) => context.json({ ok: true }))
   .route('/games', gamesRoutes)
   .route('/schedules', schedulesRoutes)
   .route('/backup', backupRoutes)
@@ -60,14 +60,14 @@ app
   .route('/settings', settingsRoutes)
   .route('/steam', steamRoutes)
 
-app.onError((err, c) => {
-  if (err instanceof HTTPException) return c.json({ error: err.message }, err.status)
-  console.error(err)
-  return c.json({ error: 'Internal server error' }, 500)
+app.onError((error, context) => {
+  if (error instanceof HTTPException) return context.json({ error: error.message }, error.status)
+  console.error(error)
+  return context.json({ error: 'Internal server error' }, 500)
 })
 
 // Unknown API paths get a JSON 404 (not the web app's index.html below).
-app.all('/api/*', (c) => c.json({ error: 'Not found' }, 404))
+app.all('/api/*', (context) => context.json({ error: 'Not found' }, 404))
 
 // In production (`pnpm build && pnpm start`) the API also serves the built web app.
 const webDist = fileURLToPath(new URL('../../web/dist/', import.meta.url))
@@ -83,13 +83,13 @@ const server = serve({ fetch: app.fetch, port, hostname }, () => {
   console.log(`API ready on http://${hostname}:${port}`)
 })
 
-server.on('error', (err: NodeJS.ErrnoException) => {
-  if (err.code === 'EADDRINUSE') {
+server.on('error', (error: NodeJS.ErrnoException) => {
+  if (error.code === 'EADDRINUSE') {
     console.error(
       `\nPort ${port} is already in use. Another API server is probably still running.\n` +
         `Stop it, or start this one with a different PORT (and update the proxy in apps/web/vite.config.ts).\n`,
     )
     process.exit(1)
   }
-  throw err
+  throw error
 })

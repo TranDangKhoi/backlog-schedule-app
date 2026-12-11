@@ -41,28 +41,33 @@ export function useConverter(from: string) {
 export type Priced = { price: number | null; priceCurrency: string; salePercent: number }
 
 /** What you'd pay: the price after the sale, or null if there's no price. */
-export const payPrice = (g: Priced) => (g.price == null ? null : salePrice(g.price, g.salePercent))
+export const payPrice = (game: Priced) =>
+  game.price == null ? null : salePrice(game.price, game.salePercent)
 
 /**
  * Still to buy: not bought, and not a game you've finished with (completed or dropped).
  * These add up to the "Still to buy" totals.
  */
-export const isToBuy = (g: { owned: boolean; status: GameStatus }) =>
-  !g.owned && g.status !== 'completed' && g.status !== 'dropped'
+export const isToBuy = (game: { owned: boolean; status: GameStatus }) =>
+  !game.owned && game.status !== 'completed' && game.status !== 'dropped'
 
 /**
  * Converts amounts in any of `currencies` to DISPLAY_CURRENCY (VND). The converter returns null
  * for a currency whose rate hasn't loaded (or can't be fetched).
  */
 export function useDisplayConverter(currencies: string[]) {
-  const foreign = [...new Set(currencies)].filter((c) => c !== DISPLAY_CURRENCY).toSorted()
-  const results = useQueries({ queries: foreign.map((c) => rateQuery(c)) })
+  const foreign = [...new Set(currencies)]
+    .filter((currency) => currency !== DISPLAY_CURRENCY)
+    .toSorted()
+  const results = useQueries({ queries: foreign.map((currency) => rateQuery(currency)) })
   // Same rates → same function, so it can be a memo dependency (the Backlog table uses it).
-  const known = JSON.stringify(foreign.map((c, i) => [c, results[i]?.data?.rate ?? null]))
+  const known = JSON.stringify(
+    foreign.map((currency, index) => [currency, results[index]?.data?.rate ?? null]),
+  )
   return useMemo(() => {
     const rates = new Map<string, number>([[DISPLAY_CURRENCY, 1]])
-    for (const [c, rate] of JSON.parse(known) as [string, number | null][])
-      if (rate != null) rates.set(c, rate)
+    for (const [currency, rate] of JSON.parse(known) as [string, number | null][])
+      if (rate != null) rates.set(currency, rate)
     return (amount: number, currency: string) => {
       const rate = rates.get(currency)
       return rate == null ? null : amount * rate
@@ -77,26 +82,31 @@ export function useDisplayConverter(currencies: string[]) {
 export function usePriceTotal(games: Priced[]) {
   const byCurrency = new Map<string, number>()
   let priced = 0
-  for (const g of games) {
-    const pay = payPrice(g)
-    if (pay == null) continue
+  for (const game of games) {
+    const amountToPay = payPrice(game)
+    if (amountToPay == null) continue
     priced++
-    byCurrency.set(g.priceCurrency, (byCurrency.get(g.priceCurrency) ?? 0) + pay)
+    byCurrency.set(game.priceCurrency, (byCurrency.get(game.priceCurrency) ?? 0) + amountToPay)
   }
   const currencies = [...byCurrency.keys()]
   const convert = useDisplayConverter(currencies)
   let converted: number | null = 0
-  for (const [c, amount] of byCurrency) {
-    const v = convert(amount, c)
-    converted = v == null || converted == null ? null : converted + v
+  for (const [currency, amount] of byCurrency) {
+    const amountInDisplayCurrency = convert(amount, currency)
+    converted =
+      amountInDisplayCurrency == null || converted == null
+        ? null
+        : converted + amountInDisplayCurrency
   }
   return {
     priced,
     unpriced: games.length - priced,
     /** "1.799 ₴", or "1.799 ₴ + 20 US$" for mixed currencies. Empty when nothing is priced. */
-    text: currencies.map((c) => formatMoney(byCurrency.get(c)!, c)).join(' + '),
+    text: currencies
+      .map((currency) => formatMoney(byCurrency.get(currency)!, currency))
+      .join(' + '),
     /** In VND. Only worth showing when some of it was in another currency (`foreign`). */
     converted,
-    foreign: currencies.some((c) => c !== DISPLAY_CURRENCY),
+    foreign: currencies.some((currency) => currency !== DISPLAY_CURRENCY),
   }
 }

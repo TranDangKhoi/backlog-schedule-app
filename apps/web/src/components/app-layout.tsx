@@ -18,10 +18,14 @@ import { useSettingsSync } from '@/hooks/use-settings-sync'
 import { useSettings } from '@/store/settings'
 
 const Devtools = import.meta.env.DEV
-  ? lazy(() => import('@/components/devtools').then((m) => ({ default: m.Devtools })))
+  ? lazy(() =>
+      import('@/components/devtools').then((devtoolsModule) => ({
+        default: devtoolsModule.Devtools,
+      })),
+    )
   : () => null
 
-const NAV = [
+const NAV_LINKS = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboardIcon },
   { to: '/games', label: 'Backlog', icon: LibraryIcon },
   { to: '/calendar', label: 'Calendar', icon: CalendarDaysIcon },
@@ -31,8 +35,8 @@ const NAV = [
 export function AppLayout() {
   useSettingsSync()
   const isDark = useApplyTheme()
-  const theme = useSettings((s) => s.theme)
-  const setTheme = useSettings((s) => s.setTheme)
+  const theme = useSettings((settings) => settings.theme)
+  const setTheme = useSettings((settings) => settings.setTheme)
 
   return (
     <TooltipProvider>
@@ -46,7 +50,7 @@ export function AppLayout() {
               </span>
             </Link>
             <nav className="flex items-center gap-1">
-              {NAV.map(({ to, label, icon: Icon }) => (
+              {NAV_LINKS.map(({ to, label, icon: Icon }) => (
                 <Link
                   key={to}
                   to={to}

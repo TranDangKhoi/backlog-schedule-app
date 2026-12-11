@@ -12,8 +12,8 @@ export function DashboardSkeleton() {
         <Skeleton className="h-4 w-56" />
       </div>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {Array.from({ length: 4 }, (_, i) => (
-          <Card key={i}>
+        {Array.from({ length: 4 }, (_, index) => (
+          <Card key={index}>
             <CardHeader className="gap-2">
               <Skeleton className="h-4 w-24" />
               <Skeleton className="h-8 w-16" />
@@ -49,20 +49,26 @@ export function CardSkeleton({
         <Skeleton className="h-4 w-48" />
       </CardHeader>
       <CardContent className="grid gap-2">
-        {Array.from({ length: rows }, (_, i) => (
-          <Skeleton key={i} className={rowClassName} />
+        {Array.from({ length: rows }, (_, index) => (
+          <Skeleton key={index} className={rowClassName} />
         ))}
       </CardContent>
     </Card>
   )
 }
 
-export function TableRowsSkeleton({ rows = 5, cols }: { rows?: number; cols: number }) {
-  return Array.from({ length: rows }, (_row, r) => (
-    <TableRow key={r}>
-      {Array.from({ length: cols }, (_col, c) => (
-        <TableCell key={c}>
-          {c === 0 ? (
+export function TableRowsSkeleton({
+  rows = 5,
+  cols: columnCount,
+}: {
+  rows?: number
+  cols: number
+}) {
+  return Array.from({ length: rows }, (_row, rowIndex) => (
+    <TableRow key={rowIndex}>
+      {Array.from({ length: columnCount }, (_column, columnIndex) => (
+        <TableCell key={columnIndex}>
+          {columnIndex === 0 ? (
             <div className="flex items-center gap-3">
               <Skeleton className="size-12.5 rounded-md" />
               <div className="grid gap-1.5">

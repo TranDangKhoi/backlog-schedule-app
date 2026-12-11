@@ -98,17 +98,20 @@ export function GameDetailPage() {
     )
 
   const today = todayIso()
-  const pct = progressPercent(game)
+  const percentComplete = progressPercent(game)
   const remaining = remainingHours(game)
   const finish = remaining != null ? projectFinishDate(remaining, game.schedules) : null
   // Hours still to come (today already counts as played).
   const tomorrow = shiftIso(today, 1)
   const futurePlanned = game.schedules
-    .filter((s) => s.endDate >= tomorrow)
+    .filter((plan) => plan.endDate >= tomorrow)
     .reduce(
-      (sum, s) =>
+      (sum, plan) =>
         sum +
-        scheduleTotals({ ...s, startDate: s.startDate > tomorrow ? s.startDate : tomorrow }).hours,
+        scheduleTotals({
+          ...plan,
+          startDate: plan.startDate > tomorrow ? plan.startDate : tomorrow,
+        }).hours,
       0,
     )
 
@@ -163,8 +166,8 @@ export function GameDetailPage() {
           <div className="-mt-3 flex flex-wrap items-center gap-3">
             <Select
               value={game.status}
-              onValueChange={(v) =>
-                updateGame.mutate({ id: game.id, data: { status: v as GameStatus } })
+              onValueChange={(selectedStatus) =>
+                updateGame.mutate({ id: game.id, data: { status: selectedStatus as GameStatus } })
               }
             >
               <SelectTrigger
@@ -174,9 +177,9 @@ export function GameDetailPage() {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {GAME_STATUSES.map((s) => (
-                  <SelectItem key={s} value={s}>
-                    {STATUS_META[s].label}
+                {GAME_STATUSES.map((status) => (
+                  <SelectItem key={status} value={status}>
+                    {STATUS_META[status].label}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -253,10 +256,10 @@ export function GameDetailPage() {
             </CardDescription>
           </CardHeader>
           <CardContent className="grid gap-3 text-sm">
-            {pct != null && (
+            {percentComplete != null && (
               <div className="grid gap-1">
-                <Progress value={pct} />
-                <span className="text-xs text-muted-foreground">{pct}%</span>
+                <Progress value={percentComplete} />
+                <span className="text-xs text-muted-foreground">{percentComplete}%</span>
               </div>
             )}
             <dl className="grid grid-cols-2 gap-y-2">
@@ -306,15 +309,17 @@ export function GameDetailPage() {
             {game.schedules.length === 0 && (
               <p className="text-sm text-muted-foreground">Not scheduled yet.</p>
             )}
-            {game.schedules.map((s) => {
-              const totals = scheduleTotals(s)
-              const phase = s.endDate < today ? 'Past' : s.startDate > today ? 'Upcoming' : 'Active'
+            {game.schedules.map((plan) => {
+              const totals = scheduleTotals(plan)
+              const phase =
+                plan.endDate < today ? 'Past' : plan.startDate > today ? 'Upcoming' : 'Active'
               return (
-                <div key={s.id} className="flex items-center gap-3 rounded-lg border p-3">
+                <div key={plan.id} className="flex items-center gap-3 rounded-lg border p-3">
                   <div className={cn('h-10 w-1 rounded-full', gameColor(game.id))} />
                   <div className="min-w-0 flex-1">
                     <p className="font-medium">
-                      {formatDay(s.startDate, 'MMM d')} – {formatDay(s.endDate, 'MMM d, yyyy')}
+                      {formatDay(plan.startDate, 'MMM d')} –{' '}
+                      {formatDay(plan.endDate, 'MMM d, yyyy')}
                       <Badge
                         variant={phase === 'Active' ? 'default' : 'secondary'}
                         className="ml-2"
@@ -323,18 +328,20 @@ export function GameDetailPage() {
                       </Badge>
                     </p>
                     <p className="text-xs text-muted-foreground">
-                      {formatHours(s.hoursPerDay)}/day ·{' '}
-                      {s.weekdays.length === 7
+                      {formatHours(plan.hoursPerDay)}/day ·{' '}
+                      {plan.weekdays.length === 7
                         ? 'every day'
-                        : s.weekdays.map((d) => WEEKDAY_LABELS[d]).join(', ')}{' '}
+                        : plan.weekdays
+                            .map((weekdayNumber) => WEEKDAY_LABELS[weekdayNumber])
+                            .join(', ')}{' '}
                       · {totals.days} days, {formatHours(totals.hours)} total
                     </p>
-                    {s.note && <p className="mt-1 text-sm">{s.note}</p>}
+                    {plan.note && <p className="mt-1 text-sm">{plan.note}</p>}
                   </div>
                   <Button variant="ghost" size="icon-sm" aria-label="View in calendar" asChild>
                     <Link
                       to="/calendar"
-                      search={{ month: s.startDate.slice(0, 7), game: game.id }}
+                      search={{ month: plan.startDate.slice(0, 7), game: game.id }}
                       title="View in calendar"
                     >
                       <CalendarDaysIcon />
@@ -344,13 +351,13 @@ export function GameDetailPage() {
                     variant="ghost"
                     size="icon-sm"
                     aria-label="Edit schedule"
-                    onClick={() => scheduleDialog.show(s)}
+                    onClick={() => scheduleDialog.show(plan)}
                   >
                     <PencilIcon />
                   </Button>
                   <ConfirmDialog
                     title="Remove this schedule?"
-                    onConfirm={() => deleteSchedule.mutate(s.id)}
+                    onConfirm={() => deleteSchedule.mutate(plan.id)}
                   >
                     <Button variant="ghost" size="icon-sm" aria-label="Delete schedule">
                       <Trash2Icon />

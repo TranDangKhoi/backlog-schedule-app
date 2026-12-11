@@ -116,23 +116,23 @@ function SetupSteps() {
 
 /** Ask for the Steam profile, save it to settings, then load the library. */
 function ProfileForm() {
-  const qc = useQueryClient()
-  const saved = useSettings((s) => s.steamId)
+  const queryClient = useQueryClient()
+  const saved = useSettings((settings) => settings.steamId)
   const [value, setValue] = useState(saved)
   const save = useMutation({
     mutationFn: (steamId: string) => api.settings.update({ steamId }),
     onSuccess: (settings) => {
       useSettings.setState({ steamId: settings.steamId })
-      return qc.resetQueries({ queryKey: libraryKey })
+      return queryClient.resetQueries({ queryKey: libraryKey })
     },
-    onError: (e) => toast.error(e.message),
+    onError: (error) => toast.error(error.message),
   })
 
   return (
     <form
       className="grid gap-2 text-sm"
-      onSubmit={(e) => {
-        e.preventDefault()
+      onSubmit={(event) => {
+        event.preventDefault()
         if (value.trim()) save.mutate(value.trim())
       }}
     >
@@ -144,7 +144,7 @@ function ProfileForm() {
           id="steam-profile"
           autoFocus
           value={value}
-          onChange={(e) => setValue(e.target.value)}
+          onChange={(event) => setValue(event.target.value)}
           placeholder="https://steamcommunity.com/id/yourname"
         />
         <Button type="submit" disabled={!value.trim() || save.isPending}>
@@ -162,17 +162,19 @@ function ProfileForm() {
 type Sort = 'name' | 'playtime' | 'recent'
 
 function GamePicker({ games, onDone }: { games: SteamOwnedGame[]; onDone: () => void }) {
-  const qc = useQueryClient()
+  const queryClient = useQueryClient()
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<Sort>('name')
   const [unplayedOnly, setUnplayedOnly] = useState(false)
   const [picked, setPicked] = useState<Set<number>>(() => new Set())
 
-  const available = useMemo(() => games.filter((g) => !g.inBacklog), [games])
+  const available = useMemo(() => games.filter((game) => !game.inBacklog), [games])
   const shown = useMemo(() => {
-    const q = query.trim().toLowerCase()
+    const searchTerm = query.trim().toLowerCase()
     const list = available.filter(
-      (g) => (!q || g.name.toLowerCase().includes(q)) && (!unplayedOnly || g.playtimeHours === 0),
+      (game) =>
+        (!searchTerm || game.name.toLowerCase().includes(searchTerm)) &&
+        (!unplayedOnly || game.playtimeHours === 0),
     )
     if (sort === 'playtime') return list.toSorted((a, b) => b.playtimeHours - a.playtimeHours)
     if (sort === 'recent')
@@ -180,30 +182,30 @@ function GamePicker({ games, onDone }: { games: SteamOwnedGame[]; onDone: () => 
     return list
   }, [available, query, sort, unplayedOnly])
 
-  const toggle = (id: number, on: boolean) =>
-    setPicked((prev) => {
-      const next = new Set(prev)
-      if (on) next.add(id)
+  const toggle = (id: number, isPicked: boolean) =>
+    setPicked((previouslyPicked) => {
+      const next = new Set(previouslyPicked)
+      if (isPicked) next.add(id)
       else next.delete(id)
       return next
     })
-  const allShownPicked = shown.length > 0 && shown.every((g) => picked.has(g.steamAppId))
+  const allShownPicked = shown.length > 0 && shown.every((game) => picked.has(game.steamAppId))
 
   const importGames = useMutation({
     mutationFn: () =>
       api.steam.import({
         games: available
-          .filter((g) => picked.has(g.steamAppId))
-          .map((g) => ({ steamAppId: g.steamAppId, name: g.name })),
+          .filter((game) => picked.has(game.steamAppId))
+          .map((game) => ({ steamAppId: game.steamAppId, name: game.name })),
       }),
     onSuccess: ({ added, skipped }) => {
       toast.success(`Added ${added} game${added === 1 ? '' : 's'} to your backlog`, {
         description: skipped ? `${skipped} were already there` : undefined,
       })
       onDone()
-      return qc.invalidateQueries()
+      return queryClient.invalidateQueries()
     },
-    onError: (e) => toast.error(e.message),
+    onError: (error) => toast.error(error.message),
   })
 
   return (
@@ -225,10 +227,10 @@ function GamePicker({ games, onDone }: { games: SteamOwnedGame[]; onDone: () => 
             className="pl-8"
             placeholder="Search…"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(event) => setQuery(event.target.value)}
           />
         </div>
-        <Select value={sort} onValueChange={(v) => setSort(v as Sort)}>
+        <Select value={sort} onValueChange={(selectedSort) => setSort(selectedSort as Sort)}>
           <SelectTrigger className="w-40">
             <SelectValue />
           </SelectTrigger>
@@ -239,7 +241,10 @@ function GamePicker({ games, onDone }: { games: SteamOwnedGame[]; onDone: () => 
           </SelectContent>
         </Select>
         <label className="flex items-center gap-2 text-sm">
-          <Checkbox checked={unplayedOnly} onCheckedChange={(v) => setUnplayedOnly(v === true)} />
+          <Checkbox
+            checked={unplayedOnly}
+            onCheckedChange={(isChecked) => setUnplayedOnly(isChecked === true)}
+          />
           Never played
         </label>
       </div>
@@ -249,12 +254,12 @@ function GamePicker({ games, onDone }: { games: SteamOwnedGame[]; onDone: () => 
           <Checkbox
             checked={allShownPicked}
             disabled={shown.length === 0}
-            onCheckedChange={(v) =>
-              setPicked((prev) => {
-                const next = new Set(prev)
-                for (const g of shown) {
-                  if (v === true) next.add(g.steamAppId)
-                  else next.delete(g.steamAppId)
+            onCheckedChange={(isChecked) =>
+              setPicked((previouslyPicked) => {
+                const next = new Set(previouslyPicked)
+                for (const game of shown) {
+                  if (isChecked === true) next.add(game.steamAppId)
+                  else next.delete(game.steamAppId)
                 }
                 return next
               })
@@ -281,19 +286,21 @@ function GamePicker({ games, onDone }: { games: SteamOwnedGame[]; onDone: () => 
               : 'Every game you own is already in your backlog.'}
           </li>
         )}
-        {shown.map((g) => (
-          <li key={g.steamAppId}>
+        {shown.map((game) => (
+          <li key={game.steamAppId}>
             <label className="flex cursor-pointer items-center gap-3 rounded-md px-2 py-1.5 hover:bg-muted/60">
               <Checkbox
-                checked={picked.has(g.steamAppId)}
-                onCheckedChange={(v) => toggle(g.steamAppId, v === true)}
+                checked={picked.has(game.steamAppId)}
+                onCheckedChange={(isChecked) => toggle(game.steamAppId, isChecked === true)}
               />
-              <GameCover url={g.coverUrl} title={g.name} className="h-8 w-17" />
-              <span className="min-w-0 flex-1 truncate text-sm">{g.name}</span>
+              <GameCover url={game.coverUrl} title={game.name} className="h-8 w-17" />
+              <span className="min-w-0 flex-1 truncate text-sm">{game.name}</span>
               <span className="shrink-0 text-right text-xs text-muted-foreground tabular-nums">
-                {g.playtimeHours > 0 ? `${formatHours(g.playtimeHours)} played` : 'never played'}
-                {g.lastPlayed && (
-                  <span className="block">last {formatDay(g.lastPlayed, 'MMM d, yyyy')}</span>
+                {game.playtimeHours > 0
+                  ? `${formatHours(game.playtimeHours)} played`
+                  : 'never played'}
+                {game.lastPlayed && (
+                  <span className="block">last {formatDay(game.lastPlayed, 'MMM d, yyyy')}</span>
                 )}
               </span>
             </label>

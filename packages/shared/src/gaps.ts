@@ -10,7 +10,7 @@
  * - Plans never move into the past: the earliest new start is tomorrow.
  * - Plans never move before their game's release date (`notBefore`).
  */
-import { addDaysIso, DAY_MS, toUtc, weekdayOfIso } from './played'
+import { addDaysIso, MILLISECONDS_PER_DAY, toUtc, weekdayOfIso } from './played'
 
 type Movable = {
   id: number
@@ -31,12 +31,12 @@ export type GapMove = {
 
 /** The end date that gives `playDays` play days when starting at `start`. */
 export function endAfterPlayDays(start: string, weekdays: number[], playDays: number) {
-  let n = 0
-  let d = start
+  let playDayCount = 0
+  let day = start
   while (true) {
-    if (weekdays.includes(weekdayOfIso(d))) n++
-    if (n >= playDays) return d
-    d = addDaysIso(d, 1)
+    if (weekdays.includes(weekdayOfIso(day))) playDayCount++
+    if (playDayCount >= playDays) return day
+    day = addDaysIso(day, 1)
   }
 }
 
@@ -47,23 +47,23 @@ export function planGapClosing(schedules: Movable[], today: string): GapMove[] {
   const moves: GapMove[] = []
   let lastEnd: string | null = null // latest end date of the plans processed so far
 
-  for (const s of sorted) {
-    let { startDate, endDate } = s
+  for (const plan of sorted) {
+    let { startDate, endDate } = plan
     const notStartedYet = startDate >= tomorrow
 
     if (notStartedYet && lastEnd) {
       const dayAfter = addDaysIso(lastEnd, 1)
       let target = dayAfter > tomorrow ? dayAfter : tomorrow
-      if (s.notBefore && s.notBefore > target) target = s.notBefore
+      if (plan.notBefore && plan.notBefore > target) target = plan.notBefore
       if (startDate > target) {
-        const playDays = countPlayDays(startDate, endDate, s.weekdays)
+        const playDays = countPlayDays(startDate, endDate, plan.weekdays)
         // No play days in range (odd, but possible): keep the same calendar length instead.
-        const lengthDays = Math.round((toUtc(endDate) - toUtc(startDate)) / DAY_MS)
+        const lengthDays = Math.round((toUtc(endDate) - toUtc(startDate)) / MILLISECONDS_PER_DAY)
         const newEnd =
           playDays > 0
-            ? endAfterPlayDays(target, s.weekdays, playDays)
+            ? endAfterPlayDays(target, plan.weekdays, playDays)
             : addDaysIso(target, lengthDays)
-        moves.push({ id: s.id, oldStart: startDate, oldEnd: endDate, newStart: target, newEnd })
+        moves.push({ id: plan.id, oldStart: startDate, oldEnd: endDate, newStart: target, newEnd })
         startDate = target
         endDate = newEnd
       }
@@ -79,13 +79,16 @@ type DateRange = { startDate: string; endDate: string }
 
 /** Plans whose date range shares at least one day with `range`. */
 export const overlapping = <T extends DateRange>(others: T[], range: DateRange) =>
-  others.filter((o) => o.startDate <= range.endDate && o.endDate >= range.startDate)
+  others.filter(
+    (otherPlan) => otherPlan.startDate <= range.endDate && otherPlan.endDate >= range.startDate,
+  )
 
 /** How many play days (matching `weekdays`) a range has, inclusive. */
 export function countPlayDays(start: string, end: string, weekdays: number[]) {
-  let n = 0
-  for (let d = start; d <= end; d = addDaysIso(d, 1)) if (weekdays.includes(weekdayOfIso(d))) n++
-  return n
+  let playDayCount = 0
+  for (let day = start; day <= end; day = addDaysIso(day, 1))
+    if (weekdays.includes(weekdayOfIso(day))) playDayCount++
+  return playDayCount
 }
 
 /**
@@ -107,7 +110,7 @@ export function findFreeSlot(
     // Jump past the latest-ending plan in the way and try again.
     start = addDaysIso(
       blocking
-        .map((b) => b.endDate)
+        .map((blockingPlan) => blockingPlan.endDate)
         .toSorted()
         .at(-1)!,
       1,

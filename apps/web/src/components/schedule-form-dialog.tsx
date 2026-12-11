@@ -98,17 +98,17 @@ export function ScheduleForm({
   footerStart,
 }: Omit<Props, 'open' | 'onOpenChange'> & FormOnlyProps) {
   const save = useSaveSchedule()
-  const budget = useSettings((s) => s.dailyBudget)
+  const budget = useSettings((settings) => settings.dailyBudget)
   const { data: games = [] } = useQuery(gameQueries.list())
   const { data: allSchedules = [] } = useQuery(scheduleQueries.list())
   const lockedGameId = schedule?.gameId ?? gameId
 
-  const lastScheduleStart = useSettings((s) => s.lastScheduleStart)
-  const setLastScheduleStart = useSettings((s) => s.setLastScheduleStart)
+  const lastScheduleStart = useSettings((settings) => settings.lastScheduleStart)
+  const setLastScheduleStart = useSettings((settings) => settings.setLastScheduleStart)
 
   // Default "From": the schedule being edited > the day clicked in the calendar
   // > the From date you used last time > today. Never before the game comes out.
-  const releaseDate = games.find((g) => g.id === lockedGameId)?.releaseDate
+  const releaseDate = games.find((game) => game.id === lockedGameId)?.releaseDate
   const preferred = schedule?.startDate ?? startDate ?? lastScheduleStart ?? todayIso()
   const start = !schedule && releaseDate && preferred < releaseDate ? releaseDate : preferred
   const form = useForm({
@@ -132,13 +132,13 @@ export function ScheduleForm({
     },
   })
 
-  const lockedGame = games.find((g) => g.id === lockedGameId)
+  const lockedGame = games.find((game) => game.id === lockedGameId)
 
   return (
     <form
       className="grid gap-2"
-      onSubmit={(e) => {
-        e.preventDefault()
+      onSubmit={(event) => {
+        event.preventDefault()
         void form.handleSubmit()
       }}
     >
@@ -160,17 +160,17 @@ export function ScheduleForm({
             <Field label="Game" errors={field.state.meta.errors}>
               <Select
                 value={field.state.value ? String(field.state.value) : ''}
-                onValueChange={(v) => field.handleChange(Number(v))}
+                onValueChange={(selectedGameId) => field.handleChange(Number(selectedGameId))}
               >
                 <SelectTrigger className="w-full">
                   <SelectValue placeholder="Choose a game…" />
                 </SelectTrigger>
                 <SelectContent>
                   {games
-                    .filter((g) => g.status !== 'completed' && g.status !== 'dropped')
-                    .map((g) => (
-                      <SelectItem key={g.id} value={String(g.id)}>
-                        {g.title}
+                    .filter((game) => game.status !== 'completed' && game.status !== 'dropped')
+                    .map((game) => (
+                      <SelectItem key={game.id} value={String(game.id)}>
+                        {game.title}
                       </SelectItem>
                     ))}
                 </SelectContent>
@@ -188,7 +188,9 @@ export function ScheduleForm({
             onChange: ({ value, fieldApi }) => {
               const valid = PlanDate.safeParse(value)
               if (!valid.success) return errorText(valid.error.issues)
-              const game = games.find((g) => g.id === fieldApi.form.getFieldValue('gameId'))
+              const game = games.find(
+                (candidateGame) => candidateGame.id === fieldApi.form.getFieldValue('gameId'),
+              )
               if (game?.releaseDate && value < game.releaseDate)
                 return `Comes out ${formatDay(game.releaseDate, 'MMM d, yyyy')}. Start on or after that.`
               return undefined
@@ -203,7 +205,7 @@ export function ScheduleForm({
                 min={MIN_PLAN_DATE}
                 max={MAX_PLAN_DATE}
                 value={field.state.value}
-                onChange={(e) => field.handleChange(e.target.value)}
+                onChange={(event) => field.handleChange(event.target.value)}
               />
             </Field>
           )}
@@ -229,7 +231,7 @@ export function ScheduleForm({
                 min={MIN_PLAN_DATE}
                 max={MAX_PLAN_DATE}
                 value={field.state.value}
-                onChange={(e) => field.handleChange(e.target.value)}
+                onChange={(event) => field.handleChange(event.target.value)}
               />
             </Field>
           )}
@@ -257,7 +259,7 @@ export function ScheduleForm({
               max={24}
               step={0.25}
               value={field.state.value ?? ''}
-              onChange={(e) => field.handleChange(numberOrNull(e.target.value))}
+              onChange={(event) => field.handleChange(numberOrNull(event.target.value))}
             />
           </Field>
         )}
@@ -276,11 +278,13 @@ export function ScheduleForm({
               variant="outline"
               className="w-full"
               value={field.state.value.map(String)}
-              onValueChange={(v) => field.handleChange(v.map(Number).toSorted((a, b) => a - b))}
+              onValueChange={(selectedWeekdays) =>
+                field.handleChange(selectedWeekdays.map(Number).toSorted((a, b) => a - b))
+              }
             >
-              {WEEKDAY_ORDER.map((d) => (
-                <ToggleGroupItem key={d} value={String(d)} className="flex-1">
-                  {WEEKDAY_LABELS[d]}
+              {WEEKDAY_ORDER.map((weekday) => (
+                <ToggleGroupItem key={weekday} value={String(weekday)} className="flex-1">
+                  {WEEKDAY_LABELS[weekday]}
                 </ToggleGroupItem>
               ))}
             </ToggleGroup>
@@ -318,7 +322,7 @@ export function ScheduleForm({
               id={field.name}
               rows={2}
               value={field.state.value}
-              onChange={(e) => field.handleChange(e.target.value)}
+              onChange={(event) => field.handleChange(event.target.value)}
               placeholder="e.g. Finish the main story before the DLC drops"
             />
           </Field>
@@ -326,7 +330,7 @@ export function ScheduleForm({
       </form.Field>
 
       {/* Live summary: total hours, fit-to-estimate helper and overbooking warning. */}
-      <form.Subscribe selector={(s) => s.values}>
+      <form.Subscribe selector={(formState) => formState.values}>
         {(values) => {
           const plan = { ...values, hoursPerDay: values.hoursPerDay ?? 0 }
           // Skip the summary while a date is empty or half-typed (e.g. you just typed "0"):
@@ -342,23 +346,27 @@ export function ScheduleForm({
             return null
 
           const totals = scheduleTotals(plan)
-          const game = games.find((g) => g.id === values.gameId)
+          const game = games.find((candidateGame) => candidateGame.id === values.gameId)
           // Hours this plan should cover: the estimate minus everything the game's *other* plans
           // add up to (played and still planned). Counted from this plan's own start, so it works
           // for a new plan and for editing one that's already running.
           const otherPlansHours = allSchedules
-            .filter((s) => s.gameId === values.gameId && s.id !== schedule?.id)
-            .reduce((sum, s) => sum + scheduleTotals(s).hours, 0)
+            .filter(
+              (otherSchedule) =>
+                otherSchedule.gameId === values.gameId && otherSchedule.id !== schedule?.id,
+            )
+            .reduce((sum, otherSchedule) => sum + scheduleTotals(otherSchedule).hours, 0)
           const needed =
             game?.estimatedHours != null ? Math.max(0, game.estimatedHours - otherPlansHours) : null
           const fitEnd = needed
             ? suggestEndDate(plan.startDate, plan.hoursPerDay, plan.weekdays, needed)
             : null
-          const others = allSchedules.filter((s) => s.id !== schedule?.id)
+          const others = allSchedules.filter((otherSchedule) => otherSchedule.id !== schedule?.id)
           const overbooked = findOverbookedDays(plan, others, budget)
           // Other plans on the same dates (finished/dropped games don't count).
           const active = others.filter(
-            (s) => s.gameStatus !== 'completed' && s.gameStatus !== 'dropped',
+            (otherSchedule) =>
+              otherSchedule.gameStatus !== 'completed' && otherSchedule.gameStatus !== 'dropped',
           )
           const clashes = overlapping(active, plan).toSorted((a, b) =>
             a.startDate.localeCompare(b.startDate),
@@ -416,11 +424,12 @@ export function ScheduleForm({
                     <CalendarX2Icon className="mt-0.5 size-4 shrink-0" />
                     <span>
                       Overlaps with{' '}
-                      {clashes.slice(0, 2).map((c, i) => (
-                        <span key={c.id}>
-                          {i > 0 && ' and '}
-                          <span className="font-medium">{c.gameTitle}</span> (
-                          {formatDay(c.startDate, 'MMM d')} – {formatDay(c.endDate, 'MMM d')})
+                      {clashes.slice(0, 2).map((clashingPlan, index) => (
+                        <span key={clashingPlan.id}>
+                          {index > 0 && ' and '}
+                          <span className="font-medium">{clashingPlan.gameTitle}</span> (
+                          {formatDay(clashingPlan.startDate, 'MMM d')} –{' '}
+                          {formatDay(clashingPlan.endDate, 'MMM d')})
                         </span>
                       ))}
                       {clashes.length > 2 && ` and ${clashes.length - 2} more`}. Fine if you're
@@ -465,7 +474,9 @@ export function ScheduleForm({
         <Button type="button" variant="outline" onClick={onDone}>
           Cancel
         </Button>
-        <form.Subscribe selector={(s) => [s.canSubmit, s.isSubmitting] as const}>
+        <form.Subscribe
+          selector={(formState) => [formState.canSubmit, formState.isSubmitting] as const}
+        >
           {([canSubmit, isSubmitting]) => (
             <Button type="submit" disabled={!canSubmit || isSubmitting}>
               {isSubmitting

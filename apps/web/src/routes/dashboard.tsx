@@ -42,7 +42,7 @@ import { CalendarPlusIcon, CheckIcon, PlusIcon, ShoppingCartIcon } from 'lucide-
 export function DashboardPage() {
   useDocumentTitle('Dashboard')
   const today = todayIso()
-  const budget = useSettings((s) => s.dailyBudget)
+  const budget = useSettings((settings) => settings.dailyBudget)
   const gamesQuery = useQuery(gameQueries.list())
   const schedulesQuery = useQuery(scheduleQueries.list())
 
@@ -59,19 +59,21 @@ export function DashboardPage() {
   const week = dailyLoad(schedules, today, shiftIso(today, 6))
   const todayPlan = week[0]!
 
-  const count = (status: GameWithStats['status']) => games.filter((g) => g.status === status).length
+  const count = (status: GameWithStats['status']) =>
+    games.filter((game) => game.status === status).length
   // Played hours are automatic: every scheduled day up to today counts.
   const playedLast7Days = dailyLoad(schedules, shiftIso(today, -6), today).reduce(
-    (a, d) => a + d.total,
+    (runningTotal, day) => runningTotal + day.total,
     0,
   )
-  const plannedThisWeek = week.reduce((a, d) => a + d.total, 0)
+  const plannedThisWeek = week.reduce((runningTotal, day) => runningTotal + day.total, 0)
 
-  const playing = games.filter((g) => g.status === 'playing')
+  const playing = games.filter((game) => game.status === 'playing')
   // Plans that haven't started yet, soonest first (skipping games you've finished or dropped).
   const upNext = schedules
     .filter(
-      (s) => s.startDate > today && s.gameStatus !== 'completed' && s.gameStatus !== 'dropped',
+      (plan) =>
+        plan.startDate > today && plan.gameStatus !== 'completed' && plan.gameStatus !== 'dropped',
     )
     .toSorted((a, b) => a.startDate.localeCompare(b.startDate))
     .slice(0, 5)
@@ -131,22 +133,22 @@ export function DashboardPage() {
             </CardDescription>
           </CardHeader>
           <CardContent className="grid gap-2">
-            {todayPlan.items.map((s) => (
-              <div key={s.id} className="flex items-center gap-3 rounded-lg border p-2">
-                <GameCover url={s.gameCoverUrl} title={s.gameTitle} />
+            {todayPlan.items.map((plan) => (
+              <div key={plan.id} className="flex items-center gap-3 rounded-lg border p-2">
+                <GameCover url={plan.gameCoverUrl} title={plan.gameTitle} />
                 <div className="min-w-0 flex-1">
                   <Link
                     to="/games/$gameId"
-                    params={{ gameId: s.gameId }}
+                    params={{ gameId: plan.gameId }}
                     className="block truncate font-medium hover:underline"
                   >
-                    {s.gameTitle}
+                    {plan.gameTitle}
                   </Link>
                   <p className="text-xs text-muted-foreground">Counted as played automatically</p>
                 </div>
                 <span className="flex items-center gap-1 text-sm font-medium tabular-nums">
                   <CheckIcon className="size-4 text-emerald-600" />
-                  {formatHours(s.hoursPerDay)}
+                  {formatHours(plan.hoursPerDay)}
                 </span>
               </div>
             ))}
@@ -175,8 +177,8 @@ export function DashboardPage() {
             {playing.length === 0 && (
               <p className="text-sm text-muted-foreground">No games in progress.</p>
             )}
-            {playing.map((g) => (
-              <PlayingRow key={g.id} game={g} schedules={schedules} />
+            {playing.map((game) => (
+              <PlayingRow key={game.id} game={game} schedules={schedules} />
             ))}
           </CardContent>
         </Card>
@@ -200,22 +202,22 @@ export function DashboardPage() {
                 </Button>
               </div>
             )}
-            {upNext.map((s) => {
-              const days = differenceInCalendarDays(parseISO(s.startDate), parseISO(today))
+            {upNext.map((plan) => {
+              const days = differenceInCalendarDays(parseISO(plan.startDate), parseISO(today))
               return (
-                <div key={s.id} className="flex items-center gap-3">
-                  <GameCover url={s.gameCoverUrl} title={s.gameTitle} className="size-10" />
+                <div key={plan.id} className="flex items-center gap-3">
+                  <GameCover url={plan.gameCoverUrl} title={plan.gameTitle} className="size-10" />
                   <div className="min-w-0 flex-1">
                     <Link
                       to="/games/$gameId"
-                      params={{ gameId: s.gameId }}
+                      params={{ gameId: plan.gameId }}
                       className="block truncate text-sm font-medium hover:underline"
                     >
-                      {s.gameTitle}
+                      {plan.gameTitle}
                     </Link>
                     <p className="text-xs text-muted-foreground">
-                      {formatDay(s.startDate, 'MMM d')} – {formatDay(s.endDate, 'MMM d')} ·{' '}
-                      {formatHours(s.hoursPerDay)}/day
+                      {formatDay(plan.startDate, 'MMM d')} – {formatDay(plan.endDate, 'MMM d')} ·{' '}
+                      {formatHours(plan.hoursPerDay)}/day
                     </p>
                   </div>
                   <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
@@ -298,7 +300,7 @@ function ToBuyCard({ games }: { games: GameWithStats[] }) {
 
 function WeekLoad({ week, budget }: { week: DayLoad<ScheduleWithGame>[]; budget: number }) {
   // Scale bars so the budget line and the busiest day both fit.
-  const max = Math.max(budget, ...week.map((d) => d.total)) || 1
+  const max = Math.max(budget, ...week.map((day) => day.total)) || 1
   return (
     <div className="grid gap-2">
       {week.map((day) => {
@@ -311,16 +313,19 @@ function WeekLoad({ week, budget }: { week: DayLoad<ScheduleWithGame>[]; budget:
             <span className="text-muted-foreground">{formatDay(day.date, 'EEE d')}</span>
             <div className="relative h-5 overflow-hidden rounded bg-muted">
               <div className="flex h-full">
-                {day.items.map((s) => (
-                  <Tooltip key={s.id}>
+                {day.items.map((plan) => (
+                  <Tooltip key={plan.id}>
                     <TooltipTrigger asChild>
                       <div
-                        className={cn('h-full border-r border-background/50', gameColor(s.gameId))}
-                        style={{ width: `${(s.hoursPerDay / max) * 100}%` }}
+                        className={cn(
+                          'h-full border-r border-background/50',
+                          gameColor(plan.gameId),
+                        )}
+                        style={{ width: `${(plan.hoursPerDay / max) * 100}%` }}
                       />
                     </TooltipTrigger>
                     <TooltipContent>
-                      {s.gameTitle} · {formatHours(s.hoursPerDay)}
+                      {plan.gameTitle} · {formatHours(plan.hoursPerDay)}
                     </TooltipContent>
                   </Tooltip>
                 ))}
@@ -343,13 +348,13 @@ function WeekLoad({ week, budget }: { week: DayLoad<ScheduleWithGame>[]; budget:
 }
 
 function PlayingRow({ game, schedules }: { game: GameWithStats; schedules: ScheduleWithGame[] }) {
-  const pct = progressPercent(game)
+  const percentComplete = progressPercent(game)
   const remaining = remainingHours(game)
   const finish =
     remaining != null
       ? projectFinishDate(
           remaining,
-          schedules.filter((s) => s.gameId === game.id),
+          schedules.filter((plan) => plan.gameId === game.id),
         )
       : null
 
@@ -370,7 +375,7 @@ function PlayingRow({ game, schedules }: { game: GameWithStats; schedules: Sched
             {game.estimatedHours != null && ` / ${formatHours(game.estimatedHours)}`}
           </span>
         </div>
-        {pct != null && <Progress value={pct} className="h-1.5" />}
+        {percentComplete != null && <Progress value={percentComplete} className="h-1.5" />}
         <p className="text-xs text-muted-foreground">
           {remaining == null
             ? 'No length estimate'

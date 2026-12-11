@@ -14,7 +14,7 @@ import {
   startOfWeek,
 } from 'date-fns'
 
-export const toIso = (d: Date) => format(d, 'yyyy-MM-dd')
+export const toIso = (date: Date) => format(date, 'yyyy-MM-dd')
 export const todayIso = () => toIso(new Date())
 export const shiftIso = (iso: string, days: number) => toIso(addDays(parseISO(iso), days))
 export const weekdayOf = (iso: string) => parseISO(iso).getDay()
@@ -23,20 +23,22 @@ export const weekdayOf = (iso: string) => parseISO(iso).getDay()
 export function eachDay(from: string, to: string): string[] {
   const days: string[] = []
   const count = differenceInCalendarDays(parseISO(to), parseISO(from))
-  for (let i = 0; i <= count; i++) days.push(shiftIso(from, i))
+  for (let dayOffset = 0; dayOffset <= count; dayOffset++) days.push(shiftIso(from, dayOffset))
   return days
 }
 
 type Plan = Pick<Schedule, 'startDate' | 'endDate' | 'weekdays' | 'hoursPerDay'>
 
 /** Is this schedule active on that day (inside the range AND on one of its weekdays)? */
-export const isScheduledOn = (s: Plan, iso: string) =>
-  iso >= s.startDate && iso <= s.endDate && s.weekdays.includes(weekdayOf(iso))
+export const isScheduledOn = (plan: Plan, iso: string) =>
+  iso >= plan.startDate && iso <= plan.endDate && plan.weekdays.includes(weekdayOf(iso))
 
 /** Number of play days and total hours a schedule adds up to. */
-export function scheduleTotals(s: Plan) {
-  const days = eachDay(s.startDate, s.endDate).filter((d) => isScheduledOn(s, d)).length
-  return { days, hours: days * s.hoursPerDay }
+export function scheduleTotals(plan: Plan) {
+  const days = eachDay(plan.startDate, plan.endDate).filter((day) =>
+    isScheduledOn(plan, day),
+  ).length
+  return { days, hours: days * plan.hoursPerDay }
 }
 
 export type DayLoad<S extends Plan> = { date: string; total: number; items: S[] }
@@ -44,15 +46,15 @@ export type DayLoad<S extends Plan> = { date: string; total: number; items: S[] 
 /** For each day in the range: which schedules are active and how many hours they add up to. */
 export function dailyLoad<S extends Plan>(schedules: S[], from: string, to: string): DayLoad<S>[] {
   return eachDay(from, to).map((date) => {
-    const items = schedules.filter((s) => isScheduledOn(s, date))
-    return { date, items, total: items.reduce((sum, s) => sum + s.hoursPerDay, 0) }
+    const items = schedules.filter((plan) => isScheduledOn(plan, date))
+    return { date, items, total: items.reduce((sum, plan) => sum + plan.hoursPerDay, 0) }
   })
 }
 
 /** Days within the plan where total planned hours (incl. `plan`) exceed the budget. */
 export function findOverbookedDays(plan: Plan, others: Plan[], budget: number) {
   return dailyLoad([plan, ...others], plan.startDate, plan.endDate).filter(
-    (d) => isScheduledOn(plan, d.date) && d.total > budget,
+    (dayLoad) => isScheduledOn(plan, dayLoad.date) && dayLoad.total > budget,
   )
 }
 
@@ -79,17 +81,20 @@ export function projectFinishDate(
   from = shiftIso(todayIso(), 1),
 ) {
   if (remaining <= 0) return from
-  const future = schedules.filter((s) => s.endDate >= from)
+  const future = schedules.filter((plan) => plan.endDate >= from)
   if (!future.length) return null
   const start = future.reduce(
-    (min, s) => (s.startDate < min ? s.startDate : min),
+    (min, plan) => (plan.startDate < min ? plan.startDate : min),
     future[0]!.startDate,
   )
-  const end = future.reduce((max, s) => (s.endDate > max ? s.endDate : max), future[0]!.endDate)
+  const end = future.reduce(
+    (max, plan) => (plan.endDate > max ? plan.endDate : max),
+    future[0]!.endDate,
+  )
 
   let left = remaining
   for (const day of eachDay(start > from ? start : from, end)) {
-    for (const s of future) if (isScheduledOn(s, day)) left -= s.hoursPerDay
+    for (const plan of future) if (isScheduledOn(plan, day)) left -= plan.hoursPerDay
     if (left <= 0) return day
   }
   return null
@@ -105,7 +110,7 @@ export function suggestEndDate(
   if (hoursPerDay <= 0 || !weekdays.length) return null
   let left = hoursNeeded
   let day = start
-  for (let i = 0; i < 365 * 5; i++) {
+  for (let dayOffset = 0; dayOffset < 365 * 5; dayOffset++) {
     if (weekdays.includes(weekdayOf(day))) left -= hoursPerDay
     if (left <= 0) return day
     day = shiftIso(day, 1)
@@ -113,7 +118,8 @@ export function suggestEndDate(
   return null
 }
 
-export const formatHours = (h: number) => `${Number.isInteger(h) ? h : h.toFixed(1)}h`
+export const formatHours = (hours: number) =>
+  `${Number.isInteger(hours) ? hours : hours.toFixed(1)}h`
 export const formatDay = (iso: string, pattern = 'EEE, MMM d') => format(parseISO(iso), pattern)
 
 export const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const
@@ -124,7 +130,7 @@ export function describeWeekdays(weekdays: number[]) {
   if (key === '0,1,2,3,4,5,6') return 'every day'
   if (key === '1,2,3,4,5') return 'weekdays'
   if (key === '0,6') return 'weekends'
-  return weekdays.map((d) => WEEKDAY_LABELS[d]).join(', ')
+  return weekdays.map((weekdayNumber) => WEEKDAY_LABELS[weekdayNumber]).join(', ')
 }
 
 /**

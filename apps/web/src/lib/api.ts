@@ -38,29 +38,37 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init?: RequestInit & { json?: unknown }): Promise<T> {
-  const { json, ...rest } = init ?? {}
-  const res = await fetch(`/api${path}`, {
+async function request<T>(
+  path: string,
+  requestOptions?: RequestInit & { json?: unknown },
+): Promise<T> {
+  const { json, ...rest } = requestOptions ?? {}
+  const response = await fetch(`/api${path}`, {
     ...rest,
     headers: json !== undefined ? { 'Content-Type': 'application/json' } : undefined,
     body: json !== undefined ? JSON.stringify(json) : rest.body,
   })
-  if (!res.ok) {
-    const body = (await res.json().catch(() => ({}))) as {
+  if (!response.ok) {
+    const body = (await response.json().catch(() => ({}))) as {
       error?: string
       issues?: Record<string, string[]>
     }
     const firstIssue = body.issues && Object.values(body.issues).flat()[0]
-    throw new ApiError(firstIssue ?? body.error ?? res.statusText, res.status, body.issues)
+    throw new ApiError(
+      firstIssue ?? body.error ?? response.statusText,
+      response.status,
+      body.issues,
+    )
   }
-  return res.status === 204 ? (undefined as T) : ((await res.json()) as T)
+  return response.status === 204 ? (undefined as T) : ((await response.json()) as T)
 }
 
-const qs = (params: Record<string, string | number | undefined>) => {
-  const s = new URLSearchParams()
-  for (const [k, v] of Object.entries(params)) if (v !== undefined) s.set(k, String(v))
-  const str = s.toString()
-  return str ? `?${str}` : ''
+const toQueryString = (params: Record<string, string | number | undefined>) => {
+  const searchParams = new URLSearchParams()
+  for (const [paramName, paramValue] of Object.entries(params))
+    if (paramValue !== undefined) searchParams.set(paramName, String(paramValue))
+  const queryString = searchParams.toString()
+  return queryString ? `?${queryString}` : ''
 }
 
 export type RangeParams = { from?: string; to?: string; gameId?: number }
@@ -77,7 +85,8 @@ export const api = {
     finish: (id: number) => request<FinishResult>(`/games/${id}/finish`, { method: 'POST' }),
   },
   schedules: {
-    list: (params: RangeParams = {}) => request<ScheduleWithGame[]>(`/schedules${qs(params)}`),
+    list: (params: RangeParams = {}) =>
+      request<ScheduleWithGame[]>(`/schedules${toQueryString(params)}`),
     create: (data: ScheduleInput) =>
       request<Schedule>('/schedules', { method: 'POST', json: data }),
     update: (id: number, data: ScheduleUpdate) =>
@@ -88,18 +97,19 @@ export const api = {
     closeGaps: () => request<GapMoveWithGame[]>('/schedules/close-gaps', { method: 'POST' }),
   },
   lookup: {
-    search: (q: string, signal?: AbortSignal) =>
-      request<GameSuggestion[]>(`/lookup/search${qs({ q })}`, { signal }),
+    search: (searchText: string, signal?: AbortSignal) =>
+      request<GameSuggestion[]>(`/lookup/search${toQueryString({ q: searchText })}`, { signal }),
     steam: (appId: number) => request<GameLookupDetails>(`/lookup/steam/${appId}`),
     igdb: (id: number) => request<IgdbGameDetails>(`/lookup/igdb/${id}`),
     timeToBeat: (params: { steamAppId?: number; title?: string }) =>
-      request<TimeToBeatLookup>(`/lookup/time-to-beat${qs(params)}`),
+      request<TimeToBeatLookup>(`/lookup/time-to-beat${toQueryString(params)}`),
   },
   prices: {
-    rate: (from: string, to: string) => request<ExchangeRate>(`/prices/rate${qs({ from, to })}`),
+    rate: (from: string, to: string) =>
+      request<ExchangeRate>(`/prices/rate${toQueryString({ from, to })}`),
     /** Fill in Steam prices for Steam games that have none yet: upcoming ones, or all. */
     check: (scope: PriceFillScope = 'upcoming') =>
-      request<PriceCheckResult>(`/prices/check${qs({ scope })}`, { method: 'POST' }),
+      request<PriceCheckResult>(`/prices/check${toQueryString({ scope })}`, { method: 'POST' }),
   },
   settings: {
     get: () => request<SettingsResponse>('/settings'),

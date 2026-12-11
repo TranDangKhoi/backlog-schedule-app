@@ -26,19 +26,19 @@ import { formatDay } from '@/lib/schedule'
 export function ReleasingSoonCard({ games, today }: { games: GameWithStats[]; today: string }) {
   const upcoming = games
     .filter(
-      (g) =>
-        g.releaseDate &&
-        g.releaseDate > today &&
-        g.status !== 'completed' &&
-        g.status !== 'dropped',
+      (game) =>
+        game.releaseDate &&
+        game.releaseDate > today &&
+        game.status !== 'completed' &&
+        game.status !== 'dropped',
     )
     .toSorted((a, b) => a.releaseDate!.localeCompare(b.releaseDate!))
 
   const toBuy = upcoming.filter(isToBuy)
   const total = usePriceTotal(toBuy)
-  const canCheck = upcoming.some((g) => g.steamAppId && g.price == null)
+  const canCheck = upcoming.some((game) => game.steamAppId && game.price == null)
 
-  const qc = useQueryClient()
+  const queryClient = useQueryClient()
   const check = useMutation({
     mutationFn: api.prices.check,
     onSuccess: ({ checked, filled }) => {
@@ -48,9 +48,9 @@ export function ReleasingSoonCard({ games, today }: { games: GameWithStats[]; to
           description:
             'Pre-purchases appear when the publisher opens them. Checked again every 12 hours.',
         })
-      return qc.invalidateQueries()
+      return queryClient.invalidateQueries()
     },
-    onError: (e) => toast.error(e.message),
+    onError: (error) => toast.error(error.message),
   })
 
   if (upcoming.length === 0) return null
@@ -80,28 +80,28 @@ export function ReleasingSoonCard({ games, today }: { games: GameWithStats[]; to
         )}
       </CardHeader>
       <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {upcoming.map((g) => (
-          <div key={g.id} className="flex items-center gap-3">
-            <GameCover url={g.coverUrl} title={g.title} className="h-10 w-20" />
+        {upcoming.map((game) => (
+          <div key={game.id} className="flex items-center gap-3">
+            <GameCover url={game.coverUrl} title={game.title} className="h-10 w-20" />
             <div className="min-w-0 flex-1">
               <Link
                 to="/games/$gameId"
-                params={{ gameId: g.id }}
+                params={{ gameId: game.id }}
                 className="block truncate text-sm font-medium hover:underline"
               >
-                {g.title}
+                {game.title}
               </Link>
               <p className="text-xs text-muted-foreground">
-                {formatDay(g.releaseDate!, 'EEE, MMM d, yyyy')} ·{' '}
-                {releaseCountdown(g.releaseDate!, today)}
+                {formatDay(game.releaseDate!, 'EEE, MMM d, yyyy')} ·{' '}
+                {releaseCountdown(game.releaseDate!, today)}
               </p>
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                {g.price != null ? (
-                  <PriceTag game={g} className="text-xs" />
+                {game.price != null ? (
+                  <PriceTag game={game} className="text-xs" />
                 ) : (
                   <span className="text-xs text-muted-foreground italic">No price yet</span>
                 )}
-                {isToBuy(g) ? (
+                {isToBuy(game) ? (
                   <NotBoughtBadge />
                 ) : (
                   <span className="inline-flex items-center gap-0.5 text-xs text-emerald-700 dark:text-emerald-400">

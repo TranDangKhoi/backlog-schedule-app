@@ -9,7 +9,15 @@ import {
 import { Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
-import { igdbConfigured, igdbGame, searchIgdb, steamIdOf, timeToBeat, wideImage } from '../igdb'
+import {
+  igdbConfigured,
+  igdbGame,
+  igdbPopularity,
+  searchIgdb,
+  steamIdOf,
+  timeToBeat,
+  wideImage,
+} from '../igdb'
 import { IdParam, validate } from '../lib'
 import { steamPrice } from '../prices'
 import { ownsOnSteam } from './steam'
@@ -33,11 +41,11 @@ const NOT_GENRES = new Set(['free to play', 'early access'])
  */
 async function steamSpyTags(appId: number): Promise<string[]> {
   try {
-    const res = await fetch(`https://steamspy.com/api.php?request=appdetails&appid=${appId}`, {
+    const response = await fetch(`https://steamspy.com/api.php?request=appdetails&appid=${appId}`, {
       signal: AbortSignal.timeout(4000),
     })
-    if (!res.ok) return []
-    const data = (await res.json()) as { tags?: Record<string, number> | [] }
+    if (!response.ok) return []
+    const data = (await response.json()) as { tags?: Record<string, number> | [] }
     // `tags` is {} / [] when SteamSpy has none. Object key order = most votes first.
     return data.tags && !Array.isArray(data.tags) ? Object.keys(data.tags) : []
   } catch {
@@ -51,7 +59,7 @@ const MAX_IGDB_RESULTS = 5
 const MAX_STEAM_GENRES = 5
 const normalize = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, '')
 /** Our genre list, keyed by normalized name ("Open World" and "Open-world" both -> "openworld"). */
-const KNOWN_GENRES = new Map(COMMON_GENRES.map((g) => [normalize(g), g]))
+const KNOWN_GENRES = new Map(COMMON_GENRES.map((genre) => [normalize(genre), genre]))
 /** Steam tags spelled differently from our list. */
 const TAG_ALIASES: Record<string, string> = {
   deckbuilding: 'Deckbuilder',
@@ -82,9 +90,9 @@ function pickGenres(tags: string[], steamGenres: string[]) {
     const genre = KNOWN_GENRES.get(key) ?? TAG_ALIASES[key]
     if (genre && !SKIP_TAGS.has(key)) picked.set(normalize(genre), genre)
   }
-  for (const g of steamGenres)
-    if (!NOT_GENRES.has(g.toLowerCase()))
-      picked.set(normalize(g), KNOWN_GENRES.get(normalize(g)) ?? g)
+  for (const genre of steamGenres)
+    if (!NOT_GENRES.has(genre.toLowerCase()))
+      picked.set(normalize(genre), KNOWN_GENRES.get(normalize(genre)) ?? genre)
   return [...picked.values()].slice(0, MAX_STEAM_GENRES)
 }
 
@@ -96,15 +104,17 @@ const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', '
  * give null, since there's no exact day to plan around.
  */
 export function parseSteamDate(text: string): string | null {
-  const m =
+  const dateMatch =
     text.match(/^([A-Za-z]{3})\w*\.? (\d{1,2}), (\d{4})$/) ??
     text.match(/^(\d{1,2}) ([A-Za-z]{3})\w*\.?,? (\d{4})$/)
-  if (!m) return null
-  const [monthText, dayText] = /\d/.test(m[1]!) ? [m[2]!, m[1]!] : [m[1]!, m[2]!]
+  if (!dateMatch) return null
+  const [monthText, dayText] = /\d/.test(dateMatch[1]!)
+    ? [dateMatch[2]!, dateMatch[1]!]
+    : [dateMatch[1]!, dateMatch[2]!]
   const month = MONTHS.indexOf(monthText.toLowerCase()) + 1
   const day = Number(dayText)
   if (!month || day < 1 || day > 31) return null
-  return `${m[3]}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+  return `${dateMatch[3]}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
 }
 
 type SteamSearch = { items: { type: string; id: number; name: string; tiny_image: string }[] }
@@ -127,12 +137,12 @@ export const lookupRoutes = new Hono()
   .get(
     '/search',
     validate('query', z.object({ q: z.string().trim().min(2).max(100) })),
-    async (c) => {
-      const { q } = c.req.valid('query')
+    async (context) => {
+      const { q: query } = context.req.valid('query')
       // Both at once. Either one failing still gives the other's results.
       const [fromSteam, fromIgdb] = await Promise.allSettled([
-        steam<SteamSearch>(`/storesearch/?term=${encodeURIComponent(q)}&l=english&cc=US`),
-        igdbConfigured() ? searchIgdb(q) : Promise.resolve([]),
+        steam<SteamSearch>(`/storesearch/?term=${encodeURIComponent(query)}&l=english&cc=US`),
+        igdbConfigured() ? searchIgdb(query) : Promise.resolve({ all: [], games: [] }),
       ])
       if (fromSteam.status === 'rejected' && fromIgdb.status === 'rejected') throw fromSteam.reason
       if (fromIgdb.status === 'rejected') console.error('IGDB search failed:', fromIgdb.reason)
@@ -140,69 +150,104 @@ export const lookupRoutes = new Hono()
       const steamResults: GameSuggestion[] =
         fromSteam.status === 'fulfilled'
           ? fromSteam.value.items
-              .filter((i) => i.type === 'app' && !MUSIC_ONLY.test(i.name))
-              .map((i) => ({
+              .filter((storeItem) => storeItem.type === 'app' && !MUSIC_ONLY.test(storeItem.name))
+              .map((storeItem) => ({
                 source: 'steam',
-                steamAppId: i.id,
+                steamAppId: storeItem.id,
                 igdbId: null,
-                name: i.name,
-                thumbnail: i.tiny_image,
+                name: storeItem.name,
+                thumbnail: storeItem.tiny_image,
                 year: null,
               }))
           : []
 
       // IGDB fills the gaps: games Steam didn't return (not sold there, or ranked too low).
-      const seenIds = new Set(steamResults.map((s) => s.steamAppId))
-      const seenNames = new Set(steamResults.map((s) => normalize(s.name)))
+      const seenIds = new Set(steamResults.map((suggestion) => suggestion.steamAppId))
+      const seenNames = new Set(steamResults.map((suggestion) => normalize(suggestion.name)))
+      const igdb = fromIgdb.status === 'fulfilled' ? fromIgdb.value : { all: [], games: [] }
       const igdbResults: GameSuggestion[] = []
-      for (const g of fromIgdb.status === 'fulfilled' ? fromIgdb.value : []) {
-        const steamAppId = steamIdOf(g)
-        if ((steamAppId && seenIds.has(steamAppId)) || seenNames.has(normalize(g.name))) continue
-        seenNames.add(normalize(g.name))
+      for (const game of igdb.games) {
+        const steamAppId = steamIdOf(game)
+        if ((steamAppId && seenIds.has(steamAppId)) || seenNames.has(normalize(game.name))) continue
+        seenNames.add(normalize(game.name))
         igdbResults.push({
           source: 'igdb',
           steamAppId,
-          igdbId: g.id,
-          name: g.name,
-          thumbnail: wideImage(g, 'screenshot_med'),
-          year: g.first_release_date
-            ? new Date(g.first_release_date * 1000).getUTCFullYear()
+          igdbId: game.id,
+          name: game.name,
+          thumbnail: wideImage(game, 'screenshot_med'),
+          year: game.first_release_date
+            ? new Date(game.first_release_date * 1000).getUTCFullYear()
             : null,
         })
       }
 
-      // An exact title match goes first ("Minecraft" before "Minecraft Dungeons"), then Steam.
-      const exact = (s: GameSuggestion) => normalize(s.name) === normalize(q)
-      const results = [...steamResults, ...igdbResults.slice(0, MAX_IGDB_RESULTS)]
-      return c.json(results.filter(exact).concat(results.filter((s) => !exact(s))))
+      // Rank everything by IGDB popularity, so a well-known game isn't buried under Steam's DLC
+      // and extras ("alan wake": Alan Wake II above "Alan Wake Bonus Materials"). Steam games are
+      // matched to IGDB by Steam link or title; no match (DLC, soundtracks…) counts as 0. An exact
+      // title match always goes first. Ties keep Steam's order, then IGDB's, so without IGDB the
+      // list is exactly Steam's.
+      const popularityBySteamId = new Map<number, number>()
+      const popularityByName = new Map<string, number>()
+      for (const igdbResult of igdb.all) {
+        const popularity = igdbPopularity(igdbResult)
+        const steamAppId = steamIdOf(igdbResult)
+        const name = normalize(igdbResult.name)
+        if (steamAppId)
+          popularityBySteamId.set(
+            steamAppId,
+            Math.max(popularity, popularityBySteamId.get(steamAppId) ?? 0),
+          )
+        popularityByName.set(name, Math.max(popularity, popularityByName.get(name) ?? 0))
+      }
+      const popularityOf = (suggestion: GameSuggestion) =>
+        (suggestion.steamAppId && popularityBySteamId.get(suggestion.steamAppId)) ||
+        popularityByName.get(normalize(suggestion.name)) ||
+        0
+      const isExactMatch = (suggestion: GameSuggestion) =>
+        normalize(suggestion.name) === normalize(query)
+      const ranked = [...steamResults, ...igdbResults.slice(0, MAX_IGDB_RESULTS)]
+        .map((suggestion, originalPosition) => ({
+          suggestion,
+          originalPosition,
+          isExactMatch: isExactMatch(suggestion),
+          popularity: popularityOf(suggestion),
+        }))
+        .toSorted(
+          (a, b) =>
+            Number(b.isExactMatch) - Number(a.isExactMatch) ||
+            b.popularity - a.popularity ||
+            a.originalPosition - b.originalPosition,
+        )
+      return context.json(ranked.map((entry) => entry.suggestion))
     },
   )
 
-  .get('/igdb/:id', validate('param', IdParam), async (c) => {
+  .get('/igdb/:id', validate('param', IdParam), async (context) => {
     if (!igdbConfigured()) throw new HTTPException(404, { message: 'IGDB is not set up' })
-    const { id } = c.req.valid('param')
-    const g = await igdbGame(id)
-    if (!g) throw new HTTPException(404, { message: 'Game not found on IGDB' })
-    const released = g.first_release_date ? new Date(g.first_release_date * 1000) : null
+    const { id } = context.req.valid('param')
+    const game = await igdbGame(id)
+    if (!game) throw new HTTPException(404, { message: 'Game not found on IGDB' })
+    const released = game.first_release_date ? new Date(game.first_release_date * 1000) : null
     const details: IgdbGameDetails = {
       igdbId: id,
-      name: g.name,
-      coverUrl: wideImage(g, 'screenshot_big'),
+      name: game.name,
+      coverUrl: wideImage(game, 'screenshot_big'),
       genre: joinTags(
         pickGenres(
-          [...(g.genres ?? []), ...(g.themes ?? [])].map((x) => x.name),
+          [...(game.genres ?? []), ...(game.themes ?? [])].map((genreOrTheme) => genreOrTheme.name),
           [],
         ),
       ),
       releaseDateIso: released ? released.toISOString().slice(0, 10) : null,
       comingSoon: released ? released.getTime() > Date.now() : false,
-      steamAppId: steamIdOf(g),
+      steamAppId: steamIdOf(game),
     }
-    return c.json(details)
+    return context.json(details)
   })
 
-  .get('/steam/:id', validate('param', IdParam), async (c) => {
-    const { id } = c.req.valid('param')
+  .get('/steam/:id', validate('param', IdParam), async (context) => {
+    const { id } = context.req.valid('param')
     const [data, tags, price, owned] = await Promise.all([
       steam<SteamDetails>(`/appdetails?appids=${id}&l=english&cc=US`),
       steamSpyTags(id),
@@ -220,7 +265,7 @@ export const lookupRoutes = new Hono()
       genre: joinTags(
         pickGenres(
           tags,
-          (app.data.genres ?? []).map((g) => g.description),
+          (app.data.genres ?? []).map((genre) => genre.description),
         ),
       ),
       releaseDate: app.data.release_date?.date ?? '',
@@ -230,7 +275,7 @@ export const lookupRoutes = new Hono()
       isFree: app.data.is_free ?? false,
       owned,
     }
-    return c.json(details)
+    return context.json(details)
   })
 
   /** Hours to beat from IGDB. Matches by Steam app id when given (exact), else by title. */
@@ -243,12 +288,13 @@ export const lookupRoutes = new Hono()
           steamAppId: z.coerce.number().int().positive().optional(),
           title: z.string().trim().min(1).max(200).optional(),
         })
-        .refine((q) => q.steamAppId || q.title, 'Pass steamAppId or title'),
+        .refine((params) => params.steamAppId || params.title, 'Pass steamAppId or title'),
     ),
-    async (c) => {
-      if (!igdbConfigured()) return c.json<TimeToBeatLookup>({ configured: false, result: null })
-      const { steamAppId, title } = c.req.valid('query')
-      return c.json<TimeToBeatLookup>({
+    async (context) => {
+      if (!igdbConfigured())
+        return context.json<TimeToBeatLookup>({ configured: false, result: null })
+      const { steamAppId, title } = context.req.valid('query')
+      return context.json<TimeToBeatLookup>({
         configured: true,
         result: await timeToBeat(steamAppId, title),
       })

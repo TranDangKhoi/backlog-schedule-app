@@ -50,9 +50,9 @@ export const schedules = sqliteTable(
     note: text('note').notNull().default(''),
     ...timestamps,
   },
-  (t) => [
-    index('schedules_game_idx').on(t.gameId),
-    index('schedules_dates_idx').on(t.startDate, t.endDate),
+  (table) => [
+    index('schedules_game_idx').on(table.gameId),
+    index('schedules_dates_idx').on(table.startDate, table.endDate),
   ],
 )
 

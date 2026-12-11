@@ -59,7 +59,11 @@ function GameTabs({
   }, [])
 
   return (
-    <Tabs value={tab} onValueChange={(v) => setTab(v as GameDialogTab)} className="gap-4">
+    <Tabs
+      value={tab}
+      onValueChange={(selectedTab) => setTab(selectedTab as GameDialogTab)}
+      className="gap-4"
+    >
       <TabsList className="mr-8">
         <TabsTrigger value="details">
           <PencilIcon /> Details

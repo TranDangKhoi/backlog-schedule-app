@@ -8,7 +8,7 @@ export const splitTags = (value: string) => [
   ...new Set(
     value
       .split(',')
-      .map((g) => g.trim())
+      .map((tag) => tag.trim())
       .filter(Boolean),
   ),
 ]

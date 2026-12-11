@@ -22,9 +22,9 @@ export const pricesRoutes = new Hono()
         to: Currency.default(DISPLAY_CURRENCY),
       }),
     ),
-    async (c) => {
-      const { from, to } = c.req.valid('query')
-      return c.json<ExchangeRate>(await exchangeRate(from, to))
+    async (context) => {
+      const { from, to } = context.req.valid('query')
+      return context.json<ExchangeRate>(await exchangeRate(from, to))
     },
   )
 
@@ -35,5 +35,6 @@ export const pricesRoutes = new Hono()
   .post(
     '/check',
     validate('query', z.object({ scope: z.enum(['upcoming', 'all']).default('upcoming') })),
-    async (c) => c.json<PriceCheckResult>(await fillPrices(c.req.valid('query').scope)),
+    async (context) =>
+      context.json<PriceCheckResult>(await fillPrices(context.req.valid('query').scope)),
   )

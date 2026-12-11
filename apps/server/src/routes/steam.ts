@@ -31,16 +31,16 @@ async function steamApi<T>(path: string, params: Record<string, string>): Promis
   const key = apiKey()
   if (!key) throw new HTTPException(400, { message: 'STEAM_API_KEY is not set' })
   const url = `${API}${path}?${new URLSearchParams({ ...params, key, format: 'json' })}`
-  let res: Response
+  let response: Response
   try {
-    res = await fetch(url, { signal: AbortSignal.timeout(10_000) })
+    response = await fetch(url, { signal: AbortSignal.timeout(10_000) })
   } catch {
     throw new HTTPException(502, { message: 'Could not reach Steam right now' })
   }
-  if (res.status === 401 || res.status === 403)
+  if (response.status === 401 || response.status === 403)
     throw new HTTPException(400, { message: 'Steam rejected the API key. Check STEAM_API_KEY.' })
-  if (!res.ok) throw new HTTPException(502, { message: `Steam responded ${res.status}` })
-  return (await res.json()) as T
+  if (!response.ok) throw new HTTPException(502, { message: `Steam responded ${response.status}` })
+  return (await response.json()) as T
 }
 
 /** Custom URL names → SteamID64, remembered while the server runs. */
@@ -84,7 +84,7 @@ type OwnedLibrary =
   | { status: 'ok'; steamId64: string; games: OwnedGame[] }
 
 /** Remembered for a few minutes, so picking games in the form doesn't ask Steam every time. */
-const OWNED_TTL_MS = 5 * 60_000
+const OWNED_GAMES_CACHE_MILLISECONDS = 5 * 60_000
 let ownedCache: { profile: string; at: number; steamId64: string; games: OwnedGame[] } | null = null
 
 /** Your Steam library. `fresh` skips the short cache. Throws if Steam fails. */
@@ -92,9 +92,14 @@ async function ownedLibrary(fresh: boolean): Promise<OwnedLibrary> {
   if (!apiKey()) return { status: 'not-configured' }
   const { steamId: profile } = await currentSettings()
   if (!profile) return { status: 'no-profile' }
-  const c = ownedCache
-  if (!fresh && c && c.profile === profile && Date.now() - c.at < OWNED_TTL_MS)
-    return { status: 'ok', steamId64: c.steamId64, games: c.games }
+  const cachedLibrary = ownedCache
+  if (
+    !fresh &&
+    cachedLibrary &&
+    cachedLibrary.profile === profile &&
+    Date.now() - cachedLibrary.at < OWNED_GAMES_CACHE_MILLISECONDS
+  )
+    return { status: 'ok', steamId64: cachedLibrary.steamId64, games: cachedLibrary.games }
 
   const steamId64 = await resolveSteamId(profile)
   const data = await steamApi<OwnedGames>('/IPlayerService/GetOwnedGames/v1/', {
@@ -116,7 +121,7 @@ async function ownedLibrary(fresh: boolean): Promise<OwnedLibrary> {
 export async function ownsOnSteam(appId: number): Promise<boolean | null> {
   try {
     const library = await ownedLibrary(false)
-    return library.status === 'ok' ? library.games.some((g) => g.appid === appId) : null
+    return library.status === 'ok' ? library.games.some((game) => game.appid === appId) : null
   } catch {
     return null
   }
@@ -129,14 +134,19 @@ export async function ownsOnSteam(appId: number): Promise<boolean | null> {
 export async function syncOwnedFromSteam(): Promise<OwnedSyncResult> {
   const library = await ownedLibrary(true)
   if (library.status !== 'ok') return library
-  const appIds = library.games.map((g) => g.appid)
+  const appIds = library.games.map((game) => game.appid)
   let marked = 0
   // In chunks: SQLite limits how many values one statement can carry.
-  for (let i = 0; i < appIds.length; i += 500) {
+  for (let batchStart = 0; batchStart < appIds.length; batchStart += 500) {
     const rows = await db
       .update(games)
       .set({ owned: true, updatedAt: now() })
-      .where(and(eq(games.owned, false), inArray(games.steamAppId, appIds.slice(i, i + 500))))
+      .where(
+        and(
+          eq(games.owned, false),
+          inArray(games.steamAppId, appIds.slice(batchStart, batchStart + 500)),
+        ),
+      )
       .returning({ id: games.id })
     marked += rows.length
   }
@@ -145,8 +155,8 @@ export async function syncOwnedFromSteam(): Promise<OwnedSyncResult> {
 }
 
 const syncInBackground = () =>
-  void syncOwnedFromSteam().catch((err: Error) =>
-    console.error('Steam library check failed:', err.message),
+  void syncOwnedFromSteam().catch((error: Error) =>
+    console.error('Steam library check failed:', error.message),
   )
 
 /** Shortly after the server starts, then every 12 hours: buy a game on Steam, it's marked. */
@@ -161,8 +171,8 @@ export function startOwnedWatch() {
  */
 async function backlogIndex() {
   const rows = await duplicateCheckList()
-  const appIds = new Set(rows.map((r) => r.steamAppId).filter((id) => id != null))
-  const titles = new Set(rows.map((r) => titleKey(r.title)))
+  const appIds = new Set(rows.map((row) => row.steamAppId).filter((id) => id != null))
+  const titles = new Set(rows.map((row) => titleKey(row.title)))
   return {
     has: (appId: number, title: string) => appIds.has(appId) || titles.has(titleKey(title)),
     add: (appId: number, title: string) => {
@@ -174,58 +184,58 @@ async function backlogIndex() {
 
 export const steamRoutes = new Hono()
   /** Every game on your Steam account, marked if it's already in your backlog. */
-  .get('/library', async (c) => {
+  .get('/library', async (context) => {
     const [library, backlog] = await Promise.all([ownedLibrary(true), backlogIndex()])
-    if (library.status !== 'ok') return c.json<SteamLibrary>(library)
+    if (library.status !== 'ok') return context.json<SteamLibrary>(library)
     const { steamId64 } = library
 
     const owned: SteamOwnedGame[] = library.games
-      .filter((g) => g.name)
-      .map((g) => ({
-        steamAppId: g.appid,
-        name: g.name!,
-        playtimeHours: Math.round(g.playtime_forever / 6) / 10,
-        lastPlayed: g.rtime_last_played
-          ? new Date(g.rtime_last_played * 1000).toISOString().slice(0, 10)
+      .filter((game) => game.name)
+      .map((game) => ({
+        steamAppId: game.appid,
+        name: game.name!,
+        playtimeHours: Math.round(game.playtime_forever / 6) / 10,
+        lastPlayed: game.rtime_last_played
+          ? new Date(game.rtime_last_played * 1000).toISOString().slice(0, 10)
           : null,
-        coverUrl: steamCoverUrl(g.appid),
-        inBacklog: backlog.has(g.appid, g.name!),
+        coverUrl: steamCoverUrl(game.appid),
+        inBacklog: backlog.has(game.appid, game.name!),
       }))
       .toSorted((a, b) => a.name.localeCompare(b.name))
-    return c.json<SteamLibrary>({ status: 'ok', steamId64, games: owned })
+    return context.json<SteamLibrary>({ status: 'ok', steamId64, games: owned })
   })
 
   /**
    * Add the picked games to the backlog. Duplicates are skipped: games already there (same
    * Steam app or same title, see packages/shared/src/duplicates.ts) and repeats within the pick.
    */
-  .post('/import', validate('json', SteamImportInput), async (c) => {
-    const picked = c.req.valid('json').games
+  .post('/import', validate('json', SteamImportInput), async (context) => {
+    const picked = context.req.valid('json').games
     const backlog = await backlogIndex()
-    const fresh = picked.filter((g) => {
-      if (backlog.has(g.steamAppId, g.name)) return false
-      backlog.add(g.steamAppId, g.name)
+    const fresh = picked.filter((game) => {
+      if (backlog.has(game.steamAppId, game.name)) return false
+      backlog.add(game.steamAppId, game.name)
       return true
     })
     // Inserted in chunks: SQLite limits how many values one statement can carry.
-    await db.transaction(async (tx) => {
-      for (let i = 0; i < fresh.length; i += 200) {
-        await tx.insert(games).values(
-          fresh.slice(i, i + 200).map((g) => ({
-            title: g.name,
+    await db.transaction(async (transaction) => {
+      for (let batchStart = 0; batchStart < fresh.length; batchStart += 200) {
+        await transaction.insert(games).values(
+          fresh.slice(batchStart, batchStart + 200).map((game) => ({
+            title: game.name,
             platform: 'Steam',
-            steamAppId: g.steamAppId,
-            coverUrl: steamCoverUrl(g.steamAppId),
+            steamAppId: game.steamAppId,
+            coverUrl: steamCoverUrl(game.steamAppId),
             owned: true, // it's from your library
           })),
         )
       }
     })
-    return c.json<SteamImportResult>({
+    return context.json<SteamImportResult>({
       added: fresh.length,
       skipped: picked.length - fresh.length,
     })
   })
 
   /** Mark games that are in your Steam library as bought (see syncOwnedFromSteam). */
-  .post('/sync-owned', async (c) => c.json<OwnedSyncResult>(await syncOwnedFromSteam()))
+  .post('/sync-owned', async (context) => context.json<OwnedSyncResult>(await syncOwnedFromSteam()))

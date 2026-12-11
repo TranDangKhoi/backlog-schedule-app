@@ -27,19 +27,19 @@ export const currentSettings = async (): Promise<Settings> => ({
 })
 
 /** Insert or replace the settings row. Pass a transaction to write inside it. */
-export async function writeSettings(values: Settings, tx: Pick<typeof db, 'insert'> = db) {
+export async function writeSettings(values: Settings, transaction: Pick<typeof db, 'insert'> = db) {
   const row = { ...values, updatedAt: now() }
-  await tx
+  await transaction
     .insert(settings)
     .values({ id: ROW_ID, ...row })
     .onConflictDoUpdate({ target: settings.id, set: row })
 }
 
 export const settingsRoutes = new Hono()
-  .get('/', async (c) => c.json<SettingsResponse>({ settings: await readSettings() }))
+  .get('/', async (context) => context.json<SettingsResponse>({ settings: await readSettings() }))
   /** Change some settings; the others keep their saved (or default) values. */
-  .patch('/', validate('json', SettingsUpdate), async (c) => {
-    const next = { ...(await currentSettings()), ...c.req.valid('json') }
+  .patch('/', validate('json', SettingsUpdate), async (context) => {
+    const next = { ...(await currentSettings()), ...context.req.valid('json') }
     await writeSettings(next)
-    return c.json<Settings>(next)
+    return context.json<Settings>(next)
   })

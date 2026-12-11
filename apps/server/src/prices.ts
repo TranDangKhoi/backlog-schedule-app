@@ -46,13 +46,13 @@ type PriceOnly = Record<
  */
 const PRICES_PER_REQUEST = 50
 /** Pause between batches, to stay well under Steam's rate limit. */
-const PAUSE_MS = 1000
+const PAUSE_BETWEEN_BATCHES_MILLISECONDS = 1000
 
-const toSteamPrice = (p: PriceOverview): SteamPrice => ({
-  currency: p.currency,
-  initial: p.initial / 100,
-  final: p.final / 100,
-  discountPercent: p.discount_percent,
+const toSteamPrice = (priceOverview: PriceOverview): SteamPrice => ({
+  currency: priceOverview.currency,
+  initial: priceOverview.initial / 100,
+  final: priceOverview.final / 100,
+  discountPercent: priceOverview.discount_percent,
 })
 
 /**
@@ -62,16 +62,17 @@ const toSteamPrice = (p: PriceOverview): SteamPrice => ({
 export async function steamPrices(appIds: number[]): Promise<Map<number, SteamPrice>> {
   const prices = new Map<number, SteamPrice>()
   const unique = [...new Set(appIds)]
-  for (let i = 0; i < unique.length; i += PRICES_PER_REQUEST) {
-    if (i > 0) await new Promise((r) => setTimeout(r, PAUSE_MS))
-    const batch = unique.slice(i, i + PRICES_PER_REQUEST)
-    const res = await steamStore<PriceOnly>(
+  for (let batchStart = 0; batchStart < unique.length; batchStart += PRICES_PER_REQUEST) {
+    if (batchStart > 0)
+      await new Promise((resolve) => setTimeout(resolve, PAUSE_BETWEEN_BATCHES_MILLISECONDS))
+    const batch = unique.slice(batchStart, batchStart + PRICES_PER_REQUEST)
+    const response = await steamStore<PriceOnly>(
       `/appdetails?appids=${batch.join(',')}&cc=${STORE_COUNTRY}&filters=price_overview`,
     )
     for (const appId of batch) {
-      const data = res[appId]?.data
-      const p = data && !Array.isArray(data) ? data.price_overview : undefined
-      if (p) prices.set(appId, toSteamPrice(p))
+      const data = response[appId]?.data
+      const priceOverview = data && !Array.isArray(data) ? data.price_overview : undefined
+      if (priceOverview) prices.set(appId, toSteamPrice(priceOverview))
     }
   }
   return prices
@@ -82,15 +83,15 @@ export const steamPrice = async (appId: number) => (await steamPrices([appId])).
 
 // ---------- Exchange rates ----------
 
-const RATE_TTL_MS = 6 * 60 * 60 * 1000
+const RATE_CACHE_MILLISECONDS = 6 * 60 * 60 * 1000
 const rates = new Map<string, { rate: ExchangeRate; fetchedAt: number }>()
 
 type RateSource = { name: string; fetch: (from: string, to: string) => Promise<ExchangeRate> }
 
 async function getJson<T>(url: string): Promise<T> {
-  const res = await fetch(url, { signal: AbortSignal.timeout(6000) })
-  if (!res.ok) throw new Error(`${url} responded ${res.status}`)
-  return (await res.json()) as T
+  const response = await fetch(url, { signal: AbortSignal.timeout(6000) })
+  if (!response.ok) throw new Error(`${url} responded ${response.status}`)
+  return (await response.json()) as T
 }
 
 /** Free, no key, updated daily. Tried in order: the second is a backup for the first. */
@@ -98,28 +99,28 @@ const SOURCES: RateSource[] = [
   {
     name: 'open.er-api.com',
     fetch: async (from, to) => {
-      const d = await getJson<{
+      const response = await getJson<{
         result: string
         time_last_update_unix: number
         rates: Record<string, number>
       }>(`https://open.er-api.com/v6/latest/${from}`)
-      const rate = d.rates?.[to]
-      if (d.result !== 'success' || !rate) throw new Error(`no ${from}→${to} rate`)
-      const date = new Date(d.time_last_update_unix * 1000).toISOString().slice(0, 10)
+      const rate = response.rates?.[to]
+      if (response.result !== 'success' || !rate) throw new Error(`no ${from}→${to} rate`)
+      const date = new Date(response.time_last_update_unix * 1000).toISOString().slice(0, 10)
       return { from, to, rate, date, source: 'open.er-api.com' }
     },
   },
   {
     name: 'currency-api',
     fetch: async (from, to) => {
-      const f = from.toLowerCase()
-      const t = to.toLowerCase()
-      const d = await getJson<{ date: string } & Record<string, Record<string, number>>>(
-        `https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/${f}.json`,
+      const fromCurrencyCode = from.toLowerCase()
+      const toCurrencyCode = to.toLowerCase()
+      const response = await getJson<{ date: string } & Record<string, Record<string, number>>>(
+        `https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/${fromCurrencyCode}.json`,
       )
-      const rate = d[f]?.[t]
+      const rate = response[fromCurrencyCode]?.[toCurrencyCode]
       if (!rate) throw new Error(`no ${from}→${to} rate`)
-      return { from, to, rate, date: d.date, source: 'fawazahmed0/currency-api' }
+      return { from, to, rate, date: response.date, source: 'fawazahmed0/currency-api' }
     },
   },
 ]
@@ -129,14 +130,14 @@ export async function exchangeRate(from: string, to: string): Promise<ExchangeRa
   if (from === to) return { from, to, rate: 1, date: localToday(), source: 'same currency' }
   const key = `${from}-${to}`
   const cached = rates.get(key)
-  if (cached && Date.now() - cached.fetchedAt < RATE_TTL_MS) return cached.rate
+  if (cached && Date.now() - cached.fetchedAt < RATE_CACHE_MILLISECONDS) return cached.rate
   for (const source of SOURCES) {
     try {
       const rate = await source.fetch(from, to)
       rates.set(key, { rate, fetchedAt: Date.now() })
       return rate
-    } catch (err) {
-      console.error(`Exchange rate from ${source.name} failed:`, err)
+    } catch (error) {
+      console.error(`Exchange rate from ${source.name} failed:`, error)
     }
   }
   if (cached) return cached.rate
@@ -145,8 +146,8 @@ export async function exchangeRate(from: string, to: string): Promise<ExchangeRa
 
 // ---------- Filling in missing prices ----------
 
-const CHECK_EVERY_MS = 12 * 60 * 60 * 1000
-const FIRST_CHECK_AFTER_MS = 30_000
+const CHECK_INTERVAL_MILLISECONDS = 12 * 60 * 60 * 1000
+const FIRST_CHECK_DELAY_MILLISECONDS = 30_000
 
 /** One run per scope at a time: a second click (or the timer) joins the one in progress. */
 const running = new Map<PriceFillScope, Promise<PriceCheckResult>>()
@@ -158,7 +159,7 @@ const running = new Map<PriceFillScope, Promise<PriceCheckResult>>()
 export function fillPrices(scope: PriceFillScope): Promise<PriceCheckResult> {
   const inProgress = running.get(scope)
   if (inProgress) return inProgress
-  const run = (async () => {
+  const fillTask = (async () => {
     const candidates = await db
       .select({ id: games.id, steamAppId: games.steamAppId, title: games.title })
       .from(games)
@@ -174,10 +175,10 @@ export function fillPrices(scope: PriceFillScope): Promise<PriceCheckResult> {
             : []),
         ),
       )
-    const prices = await steamPrices(candidates.map((g) => g.steamAppId!))
+    const prices = await steamPrices(candidates.map((game) => game.steamAppId!))
     let filled = 0
-    for (const g of candidates) {
-      const price = prices.get(g.steamAppId!)
+    for (const game of candidates) {
+      const price = prices.get(game.steamAppId!)
       if (!price) continue
       // `price IS NULL` again: you may have typed one in while this was running.
       const updated = await db
@@ -188,24 +189,24 @@ export function fillPrices(scope: PriceFillScope): Promise<PriceCheckResult> {
           salePercent: price.discountPercent,
           updatedAt: now(),
         })
-        .where(and(eq(games.id, g.id), isNull(games.price)))
+        .where(and(eq(games.id, game.id), isNull(games.price)))
         .returning({ id: games.id })
       if (updated.length) filled++
     }
     if (filled)
       console.log(`Prices filled from Steam (${scope}): ${filled} of ${candidates.length}`)
-    const noPrice = candidates.filter((g) => !prices.has(g.steamAppId!)).length
+    const noPrice = candidates.filter((game) => !prices.has(game.steamAppId!)).length
     return { checked: candidates.length, filled, noPrice }
   })().finally(() => running.delete(scope))
-  running.set(scope, run)
-  return run
+  running.set(scope, fillTask)
+  return fillTask
 }
 
 const checkInBackground = () =>
-  void fillPrices('upcoming').catch((err) => console.error('Price check failed:', err))
+  void fillPrices('upcoming').catch((error) => console.error('Price check failed:', error))
 
 /** First check shortly after start (not during it), then every 12 hours. */
 export function startPriceWatch() {
-  setTimeout(checkInBackground, FIRST_CHECK_AFTER_MS).unref()
-  setInterval(checkInBackground, CHECK_EVERY_MS).unref()
+  setTimeout(checkInBackground, FIRST_CHECK_DELAY_MILLISECONDS).unref()
+  setInterval(checkInBackground, CHECK_INTERVAL_MILLISECONDS).unref()
 }

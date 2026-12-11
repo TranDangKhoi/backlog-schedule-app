@@ -111,7 +111,7 @@ export function GameForm({
   function titleError(title: string, steamAppId: number | null) {
     const parsed = shape.title.safeParse(title)
     if (!parsed.success) return errorText(parsed.error.issues)
-    const dup = findDuplicate(
+    const duplicate = findDuplicate(
       allGames,
       {
         title: !game || titleKey(title) !== titleKey(game.title) ? title : undefined,
@@ -119,7 +119,7 @@ export function GameForm({
       },
       game?.id,
     )
-    return dup ? duplicateMessage(dup) : undefined
+    return duplicate ? duplicateMessage(duplicate) : undefined
   }
   const update = useUpdateGame()
   const keepOpen = useRef(false)
@@ -172,10 +172,10 @@ export function GameForm({
     }
   }, [controllerRef, form])
 
-  const liveTitle = useStore(form.store, (s) => s.values.title)
+  const liveTitle = useStore(form.store, (formState) => formState.values.title)
   useEffect(() => onTitleChange?.(liveTitle.trim()), [liveTitle, onTitleChange])
 
-  const [ttb, setTtb] = useState<TimeToBeatState>({ status: 'idle' })
+  const [timeToBeatState, setTimeToBeatState] = useState<TimeToBeatState>({ status: 'idle' })
   const [loadingRelease, setLoadingRelease] = useState(false)
 
   /** For games linked to Steam before release dates existed: fetch just the date. */
@@ -238,23 +238,25 @@ export function GameForm({
     const steamAppId = form.getFieldValue('steamAppId') ?? undefined
     const title = form.getFieldValue('title').trim() || undefined
     if (!steamAppId && !title) return
-    setTtb({ status: 'loading' })
+    setTimeToBeatState({ status: 'loading' })
     try {
       const lookup = await api.lookup.timeToBeat({ steamAppId, title })
-      if (auto && !lookup.configured) return setTtb({ status: 'idle' })
-      setTtb({ status: 'done', lookup })
+      if (auto && !lookup.configured) return setTimeToBeatState({ status: 'idle' })
+      setTimeToBeatState({ status: 'done', lookup })
       const hours = lookup.result?.normal ?? lookup.result?.rushed
       if (auto && hours && form.getFieldValue('estimatedHours') == null)
         form.setFieldValue('estimatedHours', hours)
     } catch {
-      setTtb(auto ? { status: 'idle' } : { status: 'error' })
+      setTimeToBeatState(auto ? { status: 'idle' } : { status: 'error' })
     }
   }
 
   /** A picked suggestion: Steam games (also IGDB ones IGDB links to Steam) or IGDB-only ones. */
-  function applySuggestion(s: GameSuggestion) {
-    if (s.steamAppId) void applySteamGame(s.steamAppId, s.name, s.thumbnail)
-    else if (s.igdbId) void applyIgdbGame(s.igdbId, s.name, s.thumbnail)
+  function applySuggestion(suggestion: GameSuggestion) {
+    if (suggestion.steamAppId)
+      void applySteamGame(suggestion.steamAppId, suggestion.name, suggestion.thumbnail)
+    else if (suggestion.igdbId)
+      void applyIgdbGame(suggestion.igdbId, suggestion.name, suggestion.thumbnail)
   }
 
   /** Fill in details from a game IGDB knows but Steam doesn't sell. Every field stays editable. */
@@ -286,7 +288,7 @@ export function GameForm({
     form.setFieldValue('steamAppId', steamAppId)
     form.setFieldValue('coverUrl', thumbnail) // small image right away, replaced below
     const platforms = splitTags(form.getFieldValue('platform'))
-    if (!platforms.some((p) => p.toLowerCase() === 'steam'))
+    if (!platforms.some((platform) => platform.toLowerCase() === 'steam'))
       form.setFieldValue('platform', joinTags([...platforms, 'Steam']))
     void fetchTimeToBeat(true) // in parallel with the Steam details below
     try {
@@ -320,8 +322,8 @@ export function GameForm({
   return (
     <form
       className="grid gap-2"
-      onSubmit={(e) => {
-        e.preventDefault()
+      onSubmit={(event) => {
+        event.preventDefault()
         void form.handleSubmit()
       }}
     >
@@ -352,15 +354,19 @@ export function GameForm({
               onBlur={field.handleBlur}
               onChange={field.handleChange}
               onPick={applySuggestion}
-              isInBacklog={(s) =>
-                !!findDuplicate(allGames, { steamAppId: s.steamAppId, title: s.name }, game?.id)
+              isInBacklog={(suggestion) =>
+                !!findDuplicate(
+                  allGames,
+                  { steamAppId: suggestion.steamAppId, title: suggestion.name },
+                  game?.id,
+                )
               }
             />
           </Field>
         )}
       </form.Field>
 
-      <form.Subscribe selector={(s) => s.values.steamAppId}>
+      <form.Subscribe selector={(formState) => formState.values.steamAppId}>
         {(appId) =>
           appId ? (
             <p className="-mt-2 flex items-center gap-2 text-xs text-muted-foreground">
@@ -410,7 +416,7 @@ export function GameForm({
                   <Input
                     id={field.name}
                     value={field.state.value}
-                    onChange={(e) => field.handleChange(e.target.value)}
+                    onChange={(event) => field.handleChange(event.target.value)}
                     placeholder="https://…"
                   />
                 </div>
@@ -426,15 +432,17 @@ export function GameForm({
                 <Field label="Status">
                   <Select
                     value={field.state.value}
-                    onValueChange={(v) => field.handleChange(v as GameStatus)}
+                    onValueChange={(selectedStatus) =>
+                      field.handleChange(selectedStatus as GameStatus)
+                    }
                   >
                     <SelectTrigger className="w-full">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      {GAME_STATUSES.map((s) => (
-                        <SelectItem key={s} value={s}>
-                          {STATUS_META[s].label}
+                      {GAME_STATUSES.map((status) => (
+                        <SelectItem key={status} value={status}>
+                          {STATUS_META[status].label}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -447,15 +455,17 @@ export function GameForm({
                 <Field label="Priority">
                   <Select
                     value={field.state.value}
-                    onValueChange={(v) => field.handleChange(v as Priority)}
+                    onValueChange={(selectedPriority) =>
+                      field.handleChange(selectedPriority as Priority)
+                    }
                   >
                     <SelectTrigger className="w-full">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      {PRIORITIES.map((p) => (
-                        <SelectItem key={p} value={p}>
-                          {PRIORITY_META[p].label}
+                      {PRIORITIES.map((priority) => (
+                        <SelectItem key={priority} value={priority}>
+                          {PRIORITY_META[priority].label}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -473,12 +483,12 @@ export function GameForm({
                   htmlFor={field.name}
                   errors={field.state.meta.errors}
                   hint={
-                    ttb.status === 'loading' ? (
+                    timeToBeatState.status === 'loading' ? (
                       <span className="inline-flex items-center gap-1">
                         <Loader2Icon className="size-3 animate-spin" /> Checking IGDB…
                       </span>
                     ) : (
-                      <form.Subscribe selector={(s) => s.values.title.trim()}>
+                      <form.Subscribe selector={(formState) => formState.values.title.trim()}>
                         {(title) =>
                           title ? (
                             <button
@@ -503,7 +513,7 @@ export function GameForm({
                     min={0}
                     step={0.5}
                     value={field.state.value ?? ''}
-                    onChange={(e) => field.handleChange(numberOrNull(e.target.value))}
+                    onChange={(event) => field.handleChange(numberOrNull(event.target.value))}
                     placeholder="e.g. 60"
                   />
                 </Field>
@@ -512,11 +522,13 @@ export function GameForm({
           </div>
 
           <form.Subscribe
-            selector={(s) => [s.values.title.trim(), s.values.estimatedHours] as const}
+            selector={(formState) =>
+              [formState.values.title.trim(), formState.values.estimatedHours] as const
+            }
           >
             {([title, current]) => (
               <TimeToBeatResult
-                state={ttb}
+                state={timeToBeatState}
                 title={title}
                 current={current}
                 onPick={(hours) => form.setFieldValue('estimatedHours', hours)}
@@ -565,7 +577,7 @@ export function GameForm({
                 htmlFor={field.name}
                 errors={field.state.meta.errors}
                 hint={
-                  <form.Subscribe selector={(s) => s.values.steamAppId}>
+                  <form.Subscribe selector={(formState) => formState.values.steamAppId}>
                     {(appId) => (
                       <>
                         If it's in the future, the game can't be scheduled before then.
@@ -592,7 +604,7 @@ export function GameForm({
                   type="date"
                   className="w-48"
                   value={field.state.value ?? ''}
-                  onChange={(e) => field.handleChange(e.target.value || null)}
+                  onChange={(event) => field.handleChange(event.target.value || null)}
                 />
               </Field>
             )}
@@ -610,7 +622,7 @@ export function GameForm({
                     min={0}
                     step="any"
                     value={field.state.value ?? ''}
-                    onChange={(e) => field.handleChange(numberOrNull(e.target.value))}
+                    onChange={(event) => field.handleChange(numberOrNull(event.target.value))}
                     placeholder="Full price, e.g. 1799"
                   />
                 </Field>
@@ -625,9 +637,9 @@ export function GameForm({
                     </SelectTrigger>
                     <SelectContent>
                       {/* The game's own currency stays listed even if it's not a usual one. */}
-                      {[...new Set([...PRICE_CURRENCIES, field.state.value])].map((c) => (
-                        <SelectItem key={c} value={c}>
-                          {c}
+                      {[...new Set([...PRICE_CURRENCIES, field.state.value])].map((currency) => (
+                        <SelectItem key={currency} value={currency}>
+                          {currency}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -646,7 +658,7 @@ export function GameForm({
                     max={100}
                     step={1}
                     value={field.state.value || ''}
-                    onChange={(e) => field.handleChange(numberOrNull(e.target.value) ?? 0)}
+                    onChange={(event) => field.handleChange(numberOrNull(event.target.value) ?? 0)}
                     placeholder="0"
                   />
                 </Field>
@@ -654,12 +666,12 @@ export function GameForm({
             </form.Field>
           </div>
           <form.Subscribe
-            selector={(s) =>
+            selector={(formState) =>
               [
-                s.values.price,
-                s.values.priceCurrency,
-                s.values.salePercent,
-                s.values.steamAppId,
+                formState.values.price,
+                formState.values.priceCurrency,
+                formState.values.salePercent,
+                formState.values.steamAppId,
               ] as const
             }
           >
@@ -694,7 +706,7 @@ export function GameForm({
               <label className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
                 <Checkbox
                   checked={field.state.value}
-                  onCheckedChange={(v) => field.handleChange(v === true)}
+                  onCheckedChange={(isChecked) => field.handleChange(isChecked === true)}
                 />
                 I've bought this game
                 <span className="text-xs text-muted-foreground">
@@ -714,7 +726,7 @@ export function GameForm({
               id={field.name}
               rows={2}
               value={field.state.value}
-              onChange={(e) => field.handleChange(e.target.value)}
+              onChange={(event) => field.handleChange(event.target.value)}
               placeholder="Why you want to play it, which DLC, who recommended it…"
             />
           </Field>
@@ -725,7 +737,9 @@ export function GameForm({
         <Button type="button" variant="outline" onClick={onDone}>
           Cancel
         </Button>
-        <form.Subscribe selector={(s) => [s.canSubmit, s.isSubmitting] as const}>
+        <form.Subscribe
+          selector={(formState) => [formState.canSubmit, formState.isSubmitting] as const}
+        >
           {([canSubmit, isSubmitting]) => (
             <Button type="submit" disabled={!canSubmit || isSubmitting}>
               {isSubmitting ? 'Saving…' : game ? 'Save changes' : 'Add game'}
@@ -762,36 +776,41 @@ function TimeToBeatResult({
       look it up on HowLongToBeat <ExternalLinkIcon className="size-3" />
     </a>
   )
-  const box = 'mb-2 rounded-md border bg-muted/40 px-2.5 py-1.5 text-xs text-muted-foreground'
+  const hintBoxClasses =
+    'mb-2 rounded-md border bg-muted/40 px-2.5 py-1.5 text-xs text-muted-foreground'
 
   if (state.status === 'error')
-    return <p className={box}>Couldn't reach IGDB right now. Try again, or {hltb}.</p>
+    return <p className={hintBoxClasses}>Couldn't reach IGDB right now. Try again, or {hltb}.</p>
   if (!state.lookup.configured)
     return (
-      <p className={box}>
+      <p className={hintBoxClasses}>
         IGDB isn't set up yet (see <code>apps/server/.env.example</code>). For now, {hltb}.
       </p>
     )
-  const r = state.lookup.result
-  if (!r) return <p className={box}>No time-to-beat data on IGDB for this game. Try {hltb}.</p>
+  const timeToBeatResult = state.lookup.result
+  if (!timeToBeatResult)
+    return <p className={hintBoxClasses}>No time-to-beat data on IGDB for this game. Try {hltb}.</p>
 
   const options = [
-    ['Rushed', r.rushed],
-    ['Normal', r.normal],
-    ['100%', r.completionist],
+    ['Rushed', timeToBeatResult.rushed],
+    ['Normal', timeToBeatResult.normal],
+    ['100%', timeToBeatResult.completionist],
   ] as const
   return (
-    <div className={cn(box, 'flex flex-wrap items-center gap-x-2 gap-y-1')}>
+    <div className={cn(hintBoxClasses, 'flex flex-wrap items-center gap-x-2 gap-y-1')}>
       <span>
         <a
-          href={r.igdbUrl}
+          href={timeToBeatResult.igdbUrl}
           target="_blank"
           rel="noreferrer"
           className="font-medium text-foreground underline-offset-2 hover:underline"
         >
-          {r.igdbName}
+          {timeToBeatResult.igdbName}
         </a>{' '}
-        on IGDB{r.submissions ? ` (${r.submissions} player${r.submissions === 1 ? '' : 's'})` : ''}
+        on IGDB
+        {timeToBeatResult.submissions
+          ? ` (${timeToBeatResult.submissions} player${timeToBeatResult.submissions === 1 ? '' : 's'})`
+          : ''}
       </span>
       <span className="ml-auto flex gap-1">
         {options.map(([label, hours]) =>

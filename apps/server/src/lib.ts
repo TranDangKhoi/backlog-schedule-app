@@ -8,9 +8,9 @@ export const validate = <T extends z.ZodType, Target extends keyof ValidationTar
   target: Target,
   schema: T,
 ) =>
-  zValidator(target, schema, (result, c) => {
+  zValidator(target, schema, (result, context) => {
     if (!result.success) {
-      return c.json(
+      return context.json(
         { error: 'Validation failed', issues: z.flattenError(result.error).fieldErrors },
         400,
       )

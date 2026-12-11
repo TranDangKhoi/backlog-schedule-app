@@ -51,8 +51,8 @@ export function Field({
  * For `<input type="number">`: browsers still let you type `e`, `+` and `-` (scientific
  * notation / sign). None make sense for hours, so block them as you type.
  */
-export function blockNonNumericKeys(e: KeyboardEvent<HTMLInputElement>) {
-  if (['e', 'E', '+', '-'].includes(e.key)) e.preventDefault()
+export function blockNonNumericKeys(event: KeyboardEvent<HTMLInputElement>) {
+  if (['e', 'E', '+', '-'].includes(event.key)) event.preventDefault()
 }
 
 /** For `<input type="number">` bound to `number | null`. */

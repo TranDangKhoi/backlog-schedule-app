@@ -55,8 +55,8 @@ const gameDetailRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/games/$gameId',
   params: {
-    parse: (p) => ({ gameId: z.coerce.number().int().positive().parse(p.gameId) }),
-    stringify: (p) => ({ gameId: String(p.gameId) }),
+    parse: (params) => ({ gameId: z.coerce.number().int().positive().parse(params.gameId) }),
+    stringify: (params) => ({ gameId: String(params.gameId) }),
   },
   loader: ({ params }) => {
     void queryClient.prefetchQuery(gameQueries.detail(params.gameId))

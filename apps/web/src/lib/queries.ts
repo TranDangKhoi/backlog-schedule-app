@@ -29,11 +29,11 @@ export const scheduleQueries = {
 
 /** Live Steam search. Short staleTime so results stay fresh. */
 export const lookupQueries = {
-  search: (q: string) =>
+  search: (searchText: string) =>
     queryOptions({
-      queryKey: ['lookup', 'search', q],
-      queryFn: ({ signal }) => api.lookup.search(q, signal),
-      enabled: q.trim().length >= 2,
+      queryKey: ['lookup', 'search', searchText],
+      queryFn: ({ signal }) => api.lookup.search(searchText, signal),
+      enabled: searchText.trim().length >= 2,
       staleTime: 60_000,
       retry: false,
     }),
@@ -44,11 +44,11 @@ export const lookupQueries = {
  * removes its schedules…), so every mutation simply refreshes everything. Simple and always correct.
  */
 function useInvalidateAll() {
-  const qc = useQueryClient()
-  return () => qc.invalidateQueries()
+  const queryClient = useQueryClient()
+  return () => queryClient.invalidateQueries()
 }
 
-const onError = (err: Error) => toast.error(err.message)
+const onError = (error: Error) => toast.error(error.message)
 
 export function useCreateGame() {
   const invalidate = useInvalidateAll()

@@ -47,8 +47,8 @@ export function GameTitleInput({
   })
 
   const visible = open && term.length >= 2 && (suggestions.length > 0 || isError)
-  const pick = (s: GameSuggestion) => {
-    onPick(s)
+  const pick = (suggestion: GameSuggestion) => {
+    onPick(suggestion)
     setOpen(false)
     setActive(-1)
   }
@@ -66,26 +66,26 @@ export function GameTitleInput({
             aria-autocomplete="list"
             value={value}
             placeholder="Start typing to search for a game, or enter any name"
-            onChange={(e) => {
-              onChange(e.target.value)
+            onChange={(event) => {
+              onChange(event.target.value)
               setOpen(true)
               setActive(-1)
             }}
             onBlur={onBlur}
-            onKeyDown={(e) => {
+            onKeyDown={(event) => {
               if (!visible) return
-              if (e.key === 'ArrowDown') {
-                e.preventDefault()
-                setActive((i) => Math.min(i + 1, suggestions.length - 1))
-              } else if (e.key === 'ArrowUp') {
-                e.preventDefault()
-                setActive((i) => Math.max(i - 1, -1))
-              } else if (e.key === 'Enter' && active >= 0 && suggestions[active]) {
-                e.preventDefault()
+              if (event.key === 'ArrowDown') {
+                event.preventDefault()
+                setActive((previousIndex) => Math.min(previousIndex + 1, suggestions.length - 1))
+              } else if (event.key === 'ArrowUp') {
+                event.preventDefault()
+                setActive((previousIndex) => Math.max(previousIndex - 1, -1))
+              } else if (event.key === 'Enter' && active >= 0 && suggestions[active]) {
+                event.preventDefault()
                 pick(suggestions[active])
-              } else if (e.key === 'Escape') {
-                e.preventDefault()
-                e.stopPropagation() // close the list, not the whole dialog
+              } else if (event.key === 'Escape') {
+                event.preventDefault()
+                event.stopPropagation() // close the list, not the whole dialog
                 setOpen(false)
               }
             }}
@@ -98,10 +98,13 @@ export function GameTitleInput({
       <PopoverContent
         align="start"
         className="w-(--radix-popover-trigger-width) p-1"
-        onOpenAutoFocus={(e) => e.preventDefault()} // keep typing in the input
-        onInteractOutside={(e) => {
-          if (e.target instanceof Node && document.getElementById(id ?? '')?.contains(e.target))
-            e.preventDefault()
+        onOpenAutoFocus={(event) => event.preventDefault()} // keep typing in the input
+        onInteractOutside={(event) => {
+          if (
+            event.target instanceof Node &&
+            document.getElementById(id ?? '')?.contains(event.target)
+          )
+            event.preventDefault()
         }}
       >
         {isError ? (
@@ -110,38 +113,40 @@ export function GameTitleInput({
           </p>
         ) : (
           <ul role="listbox" className="max-h-72 overflow-y-auto">
-            {suggestions.map((s, i) => {
-              const owned = isInBacklog?.(s) ?? false
+            {suggestions.map((suggestion, index) => {
+              const owned = isInBacklog?.(suggestion) ?? false
               return (
                 <li
-                  key={`${s.source}-${s.steamAppId ?? s.igdbId}`}
+                  key={`${suggestion.source}-${suggestion.steamAppId ?? suggestion.igdbId}`}
                   role="option"
-                  aria-selected={i === active}
+                  aria-selected={index === active}
                 >
                   <button
                     type="button"
                     className={cn(
                       'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted',
-                      i === active && 'bg-muted',
+                      index === active && 'bg-muted',
                       owned && 'opacity-60',
                     )}
-                    onMouseDown={(e) => e.preventDefault()} // don't blur the input
-                    onClick={() => pick(s)}
+                    onMouseDown={(event) => event.preventDefault()} // don't blur the input
+                    onClick={() => pick(suggestion)}
                   >
-                    {s.thumbnail ? (
+                    {suggestion.thumbnail ? (
                       <img
-                        src={s.thumbnail}
+                        src={suggestion.thumbnail}
                         alt=""
                         className="h-6 w-16 shrink-0 rounded object-cover"
                       />
                     ) : (
                       <span className="h-6 w-16 shrink-0 rounded bg-muted" />
                     )}
-                    <span className="min-w-0 flex-1 truncate">{s.name}</span>
-                    {s.year && (
-                      <span className="shrink-0 text-xs text-muted-foreground">{s.year}</span>
+                    <span className="min-w-0 flex-1 truncate">{suggestion.name}</span>
+                    {suggestion.year && (
+                      <span className="shrink-0 text-xs text-muted-foreground">
+                        {suggestion.year}
+                      </span>
                     )}
-                    {s.source === 'igdb' && !s.steamAppId && (
+                    {suggestion.source === 'igdb' && !suggestion.steamAppId && (
                       <span
                         title="Not sold on Steam. Details come from IGDB."
                         className="shrink-0 rounded border px-1.5 py-0.5 text-[10px] text-muted-foreground"

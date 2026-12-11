@@ -29,15 +29,15 @@ export function findDuplicate<G extends Existing>(
   candidate: { title?: string; steamAppId?: number | null },
   ignoreId?: number,
 ): Duplicate<G> | null {
-  const others = games.filter((g) => g.id !== ignoreId)
+  const others = games.filter((game) => game.id !== ignoreId)
   const { steamAppId } = candidate
   if (steamAppId != null) {
-    const game = others.find((g) => g.steamAppId === steamAppId)
+    const game = others.find((otherGame) => otherGame.steamAppId === steamAppId)
     if (game) return { game, reason: 'steam' }
   }
   if (candidate.title?.trim()) {
     const key = titleKey(candidate.title)
-    const game = others.find((g) => titleKey(g.title) === key)
+    const game = others.find((otherGame) => titleKey(otherGame.title) === key)
     if (game) return { game, reason: 'title' }
   }
   return null

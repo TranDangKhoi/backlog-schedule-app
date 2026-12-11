@@ -17,8 +17,8 @@ export function PriceTag({
   converted?: boolean
 }) {
   const convert = useConverter(game.priceCurrency)
-  const pay = payPrice(game)
-  if (game.price == null || pay == null) return null
+  const amountToPay = payPrice(game)
+  if (game.price == null || amountToPay == null) return null
   const currency = game.priceCurrency
   return (
     <span className={cn('inline-flex flex-wrap items-baseline gap-x-1.5 tabular-nums', className)}>
@@ -30,10 +30,12 @@ export function PriceTag({
           </span>
         </>
       )}
-      <span className="font-medium">{pay === 0 ? 'Free' : formatMoney(pay, currency)}</span>
-      {converted && convert && pay > 0 && currency !== DISPLAY_CURRENCY && (
+      <span className="font-medium">
+        {amountToPay === 0 ? 'Free' : formatMoney(amountToPay, currency)}
+      </span>
+      {converted && convert && amountToPay > 0 && currency !== DISPLAY_CURRENCY && (
         <span className="text-muted-foreground">
-          ≈ {formatConverted(convert(pay), DISPLAY_CURRENCY)}
+          ≈ {formatConverted(convert(amountToPay), DISPLAY_CURRENCY)}
         </span>
       )}
     </span>

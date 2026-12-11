@@ -42,7 +42,7 @@ function TagInput({
   const selected = splitTags(value)
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState(false)
-  const [index, setIndex] = useState(0)
+  const [highlightedIndex, setHighlightedIndex] = useState(0)
   const anchorRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
@@ -50,36 +50,44 @@ function TagInput({
   // Values you've already used come first, then the common list (no duplicates).
   const { data: games = [] } = useQuery(gameQueries.list())
   const known = new Map<string, string>()
-  for (const g of [...games.flatMap((game) => splitTags(game[field])), ...suggestions])
-    if (!known.has(normalize(g))) known.set(normalize(g), g)
+  for (const tag of [...games.flatMap((game) => splitTags(game[field])), ...suggestions])
+    if (!known.has(normalize(tag))) known.set(normalize(tag), tag)
 
-  const q = normalize(query)
-  const isSelected = (label: string) => selected.some((s) => normalize(s) === normalize(label))
-  const matches = [...known.values()].filter((g) => !q || normalize(g).includes(q))
+  const searchTerm = normalize(query)
+  const isSelected = (label: string) =>
+    selected.some((selectedTag) => normalize(selectedTag) === normalize(label))
+  const matches = [...known.values()].filter(
+    (tag) => !searchTerm || normalize(tag).includes(searchTerm),
+  )
   // Exact or starts-with matches float to the top while searching.
-  if (q)
-    matches.sort((a, b) => Number(normalize(b).startsWith(q)) - Number(normalize(a).startsWith(q)))
+  if (searchTerm)
+    matches.sort(
+      (a, b) =>
+        Number(normalize(b).startsWith(searchTerm)) - Number(normalize(a).startsWith(searchTerm)),
+    )
   const options: Option[] = [
-    ...(q && !known.has(q) && !isSelected(query) ? [{ label: query.trim(), custom: true }] : []),
+    ...(searchTerm && !known.has(searchTerm) && !isSelected(query)
+      ? [{ label: query.trim(), custom: true }]
+      : []),
     ...matches.map((label) => ({ label })),
   ]
   const full = selected.length >= MAX_TAGS
 
   const toggle = (label: string) => {
     const next = isSelected(label)
-      ? selected.filter((s) => normalize(s) !== normalize(label))
+      ? selected.filter((selectedTag) => normalize(selectedTag) !== normalize(label))
       : full
         ? selected
         : [...selected, label]
     onChange(joinTags(next))
     setQuery('')
-    setIndex(0)
+    setHighlightedIndex(0)
     inputRef.current?.focus()
   }
   const move = (delta: number) => {
     if (!options.length) return
-    const next = (index + delta + options.length) % options.length
-    setIndex(next)
+    const next = (highlightedIndex + delta + options.length) % options.length
+    setHighlightedIndex(next)
     listRef.current?.children[next]?.scrollIntoView({ block: 'nearest' })
   }
 
@@ -91,19 +99,19 @@ function TagInput({
           className="flex min-h-9 w-full cursor-text flex-wrap items-center gap-1 rounded-md border border-input bg-transparent px-1.5 py-1 text-sm shadow-xs transition-[color,box-shadow] focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 dark:bg-input/30"
           onClick={() => inputRef.current?.focus()}
         >
-          {selected.map((g) => (
+          {selected.map((tag) => (
             <span
-              key={g}
+              key={tag}
               className="inline-flex items-center gap-0.5 rounded bg-secondary py-0.5 pr-0.5 pl-1.5 text-xs font-medium text-secondary-foreground"
             >
-              {g}
+              {tag}
               <button
                 type="button"
-                aria-label={`Remove ${g}`}
+                aria-label={`Remove ${tag}`}
                 className="rounded p-0.5 text-muted-foreground hover:bg-background hover:text-foreground"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  toggle(g)
+                onClick={(event) => {
+                  event.stopPropagation()
+                  toggle(tag)
                 }}
               >
                 <XIcon className="size-3" />
@@ -124,23 +132,27 @@ function TagInput({
             disabled={full && !query}
             className="h-7 min-w-24 flex-1 bg-transparent px-1 outline-none placeholder:text-muted-foreground disabled:cursor-default"
             onFocus={() => setOpen(true)}
-            onChange={(e) => {
-              setQuery(e.target.value)
-              setIndex(0)
+            onChange={(event) => {
+              setQuery(event.target.value)
+              setHighlightedIndex(0)
               setOpen(true)
             }}
-            onKeyDown={(e) => {
-              if (e.key === 'ArrowDown') {
-                e.preventDefault()
+            onKeyDown={(event) => {
+              if (event.key === 'ArrowDown') {
+                event.preventDefault()
                 if (!open) setOpen(true)
                 else move(1)
-              } else if (e.key === 'ArrowUp') {
-                e.preventDefault()
+              } else if (event.key === 'ArrowUp') {
+                event.preventDefault()
                 move(-1)
-              } else if ((e.key === 'Enter' || e.key === ',') && open && options[index]) {
-                e.preventDefault() // don't submit the form
-                toggle(options[index].label)
-              } else if (e.key === 'Backspace' && !query && selected.length) {
+              } else if (
+                (event.key === 'Enter' || event.key === ',') &&
+                open &&
+                options[highlightedIndex]
+              ) {
+                event.preventDefault() // don't submit the form
+                toggle(options[highlightedIndex].label)
+              } else if (event.key === 'Backspace' && !query && selected.length) {
                 onChange(joinTags(selected.slice(0, -1)))
               }
             }}
@@ -151,44 +163,46 @@ function TagInput({
         align="start"
         className="w-(--radix-popover-trigger-width) min-w-64 gap-0 p-1"
         // Keep typing in the input; don't move focus into the list.
-        onOpenAutoFocus={(e) => e.preventDefault()}
-        onInteractOutside={(e) => {
-          if (anchorRef.current?.contains(e.target as Node)) e.preventDefault()
+        onOpenAutoFocus={(event) => event.preventDefault()}
+        onInteractOutside={(event) => {
+          if (anchorRef.current?.contains(event.target as Node)) event.preventDefault()
         }}
       >
         <div ref={listRef} role="listbox" aria-multiselectable className="max-h-64 overflow-y-auto">
           {options.length === 0 && (
             <p className="px-2 py-4 text-center text-sm text-muted-foreground">No {noun} found.</p>
           )}
-          {options.map((o, i) => {
-            const on = !o.custom && isSelected(o.label)
+          {options.map((option, optionIndex) => {
+            const isAlreadySelected = !option.custom && isSelected(option.label)
             return (
               <button
-                key={o.custom ? `custom:${o.label}` : o.label}
+                key={option.custom ? `custom:${option.label}` : option.label}
                 type="button"
                 role="option"
-                aria-selected={on}
-                disabled={full && !on}
+                aria-selected={isAlreadySelected}
+                disabled={full && !isAlreadySelected}
                 className={cn(
                   'flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm disabled:opacity-50',
-                  i === index && 'bg-muted',
+                  optionIndex === highlightedIndex && 'bg-muted',
                 )}
-                onMouseMove={() => setIndex(i)}
+                onMouseMove={() => setHighlightedIndex(optionIndex)}
                 // Keep focus in the input so you can keep typing after picking.
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => toggle(o.label)}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => toggle(option.label)}
               >
-                {o.custom ? (
+                {option.custom ? (
                   <PlusIcon className="size-4 text-muted-foreground" />
                 ) : (
-                  <CheckIcon className={cn('size-4', on ? 'opacity-100' : 'opacity-0')} />
+                  <CheckIcon
+                    className={cn('size-4', isAlreadySelected ? 'opacity-100' : 'opacity-0')}
+                  />
                 )}
-                {o.custom ? (
+                {option.custom ? (
                   <span>
-                    Add “<span className="font-medium">{o.label}</span>”
+                    Add “<span className="font-medium">{option.label}</span>”
                   </span>
                 ) : (
-                  o.label
+                  option.label
                 )}
               </button>
             )

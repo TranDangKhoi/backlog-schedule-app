@@ -13,7 +13,7 @@ import {
 import { scheduleQueries, useCloseGaps } from '@/lib/queries'
 import { formatDay } from '@/lib/schedule'
 
-const fmt = (iso: string) => formatDay(iso, 'MMM d, yyyy')
+const formatFullDate = (iso: string) => formatDay(iso, 'MMM d, yyyy')
 
 /**
  * "Close gaps": pulls upcoming plans earlier so each starts the day after the previous one ends.
@@ -53,16 +53,16 @@ export function CloseGapsButton() {
             </p>
           ) : (
             <ul className="grid max-h-80 gap-2 overflow-y-auto">
-              {moves.map((m) => (
-                <li key={m.id} className="rounded-lg border p-3 text-sm">
-                  <p className="font-medium">{m.gameTitle}</p>
+              {moves.map((move) => (
+                <li key={move.id} className="rounded-lg border p-3 text-sm">
+                  <p className="font-medium">{move.gameTitle}</p>
                   <p className="mt-1 flex flex-wrap items-center gap-x-2 text-muted-foreground">
                     <span className="line-through">
-                      {fmt(m.oldStart)} – {fmt(m.oldEnd)}
+                      {formatFullDate(move.oldStart)} – {formatFullDate(move.oldEnd)}
                     </span>
                     <ArrowRightIcon className="size-3.5" />
                     <span className="font-medium text-foreground">
-                      {fmt(m.newStart)} – {fmt(m.newEnd)}
+                      {formatFullDate(move.newStart)} – {formatFullDate(move.newEnd)}
                     </span>
                   </p>
                 </li>

@@ -85,14 +85,14 @@ const route = getRouteApi('/games')
 /** Which dialog is open, and for which game. One piece of state instead of five booleans. */
 type Action = { kind: 'add' } | { kind: 'edit' | 'schedule' | 'delete'; game: GameWithStats }
 
-const col = createColumnHelper<GameWithStats>()
+const columnHelper = createColumnHelper<GameWithStats>()
 
 // Must be a stable reference: a new `[]` every render makes TanStack Table re-render forever.
 const NO_GAMES: GameWithStats[] = []
 
 export function GamesPage() {
   useDocumentTitle('Backlog')
-  const { q = '', status, toBuy } = route.useSearch()
+  const { q: searchText = '', status, toBuy } = route.useSearch()
   const navigate = useNavigate({ from: '/games' })
   const { data: allGames = NO_GAMES, isPending } = useQuery(gameQueries.list())
   // "Not bought" filter: applied before the table, so the tab counts follow it too.
@@ -100,12 +100,12 @@ export function GamesPage() {
   const deleteGame = useDeleteGame()
   const setOwned = useSetOwned()
   // Prices sort by what you'd pay in VND, so different currencies compare fairly.
-  const toDisplay = useDisplayConverter(allGames.map((g) => g.priceCurrency))
+  const toDisplay = useDisplayConverter(allGames.map((game) => game.priceCurrency))
   const toBuyGames = allGames.filter(isToBuy)
   const toBuyTotal = usePriceTotal(toBuyGames)
 
-  const qc = useQueryClient()
-  const missingPrices = allGames.filter((g) => g.steamAppId && g.price == null).length
+  const queryClient = useQueryClient()
+  const missingPrices = allGames.filter((game) => game.steamAppId && game.price == null).length
   const fillPrices = useMutation({
     mutationFn: () => api.prices.check('all'),
     onSuccess: ({ filled, noPrice }) => {
@@ -117,9 +117,9 @@ export function GamesPage() {
           description,
         })
       else toast.info('No new prices on Steam', { description })
-      return qc.invalidateQueries()
+      return queryClient.invalidateQueries()
     },
-    onError: (e) => toast.error(e.message),
+    onError: (error) => toast.error(error.message),
   })
 
   const dialog = useDialog<Action>()
@@ -132,73 +132,75 @@ export function GamesPage() {
 
   const columns = useMemo(
     () => [
-      col.accessor('title', {
+      columnHelper.accessor('title', {
         header: 'Game',
-        cell: ({ row: { original: g } }) => (
+        cell: ({ row: { original: game } }) => (
           <div className="flex items-center gap-3">
-            <GameCover url={g.coverUrl} title={g.title} className="size-12.5" />
+            <GameCover url={game.coverUrl} title={game.title} className="size-12.5" />
             <div className="min-w-0">
               <div className="flex min-w-0 items-center gap-2">
                 <Link
                   to="/games/$gameId"
-                  params={{ gameId: g.id }}
+                  params={{ gameId: game.id }}
                   className="truncate font-medium hover:underline"
                 >
-                  {g.title}
+                  {game.title}
                 </Link>
-                <ReleaseBadge releaseDate={g.releaseDate} className="shrink-0" />
+                <ReleaseBadge releaseDate={game.releaseDate} className="shrink-0" />
               </div>
               <p className="truncate text-xs text-muted-foreground">
-                {[g.platform, g.genre].filter(Boolean).join(' · ') || '—'}
+                {[game.platform, game.genre].filter(Boolean).join(' · ') || '—'}
               </p>
             </div>
           </div>
         ),
       }),
-      col.accessor('status', {
+      columnHelper.accessor('status', {
         header: 'Status',
-        cell: (c) => <StatusBadge status={c.getValue()} />,
+        cell: (cellContext) => <StatusBadge status={cellContext.getValue()} />,
         filterFn: 'equals',
       }),
-      col.accessor((g) => PRIORITY_META[g.priority].rank, {
+      columnHelper.accessor((game) => PRIORITY_META[game.priority].rank, {
         id: 'priority',
         header: 'Priority',
-        cell: (c) => <PriorityLabel priority={c.row.original.priority} />,
+        cell: (cellContext) => <PriorityLabel priority={cellContext.row.original.priority} />,
       }),
-      col.accessor((g) => progressPercent(g) ?? -1, {
+      columnHelper.accessor((game) => progressPercent(game) ?? -1, {
         id: 'progress',
         header: 'Progress',
-        cell: ({ row: { original: g } }) => {
-          const pct = progressPercent(g)
+        cell: ({ row: { original: game } }) => {
+          const percentComplete = progressPercent(game)
           return (
             <div className="grid w-32 gap-1">
               <span className="text-xs text-muted-foreground tabular-nums">
-                {formatHours(g.playedHours)}
-                {g.estimatedHours != null ? ` / ${formatHours(g.estimatedHours)}` : ' played'}
+                {formatHours(game.playedHours)}
+                {game.estimatedHours != null ? ` / ${formatHours(game.estimatedHours)}` : ' played'}
               </span>
-              {pct != null && <Progress value={pct} className="h-1.5" />}
+              {percentComplete != null && <Progress value={percentComplete} className="h-1.5" />}
             </div>
           )
         },
       }),
       // What you'd pay (after the sale), and whether you still have to buy it.
-      col.accessor(
-        (g) => {
-          const pay = payPrice(g)
-          return pay == null ? undefined : (toDisplay(pay, g.priceCurrency) ?? pay)
+      columnHelper.accessor(
+        (game) => {
+          const amountToPay = payPrice(game)
+          return amountToPay == null
+            ? undefined
+            : (toDisplay(amountToPay, game.priceCurrency) ?? amountToPay)
         },
         {
           id: 'price',
           header: 'Price',
           sortUndefined: 'last',
-          cell: ({ row: { original: g } }) => (
+          cell: ({ row: { original: game } }) => (
             // w-max: the cell grows to fit the badge instead of spilling into the next column.
             <div className="grid w-max justify-items-start gap-1">
-              {g.price != null && <PriceTag game={g} className="max-w-44 text-sm" />}
-              {isToBuy(g) ? (
+              {game.price != null && <PriceTag game={game} className="max-w-44 text-sm" />}
+              {isToBuy(game) ? (
                 <NotBoughtBadge />
               ) : (
-                g.price == null && <span className="text-sm text-muted-foreground">—</span>
+                game.price == null && <span className="text-sm text-muted-foreground">—</span>
               )}
             </div>
           ),
@@ -206,48 +208,48 @@ export function GamesPage() {
       ),
       // From/To span all of a game's schedules, so you can see when each plan ends
       // and pick the next start date. Unscheduled games sort last.
-      col.accessor((g) => g.scheduledFrom ?? undefined, {
+      columnHelper.accessor((game) => game.scheduledFrom ?? undefined, {
         id: 'from',
         header: 'From',
         sortUndefined: 'last',
-        cell: ({ row: { original: g } }) =>
-          g.scheduledFrom ? (
+        cell: ({ row: { original: game } }) =>
+          game.scheduledFrom ? (
             <div className="text-sm whitespace-nowrap">
-              {formatDay(g.scheduledFrom, 'MMM d, yyyy')}
-              {g.scheduleCount > 1 && (
-                <p className="text-xs text-muted-foreground">{g.scheduleCount} plans</p>
+              {formatDay(game.scheduledFrom, 'MMM d, yyyy')}
+              {game.scheduleCount > 1 && (
+                <p className="text-xs text-muted-foreground">{game.scheduleCount} plans</p>
               )}
             </div>
           ) : (
             <span className="text-sm text-muted-foreground">Not scheduled</span>
           ),
       }),
-      col.accessor((g) => g.scheduledTo ?? undefined, {
+      columnHelper.accessor((game) => game.scheduledTo ?? undefined, {
         id: 'to',
         header: 'To',
         sortUndefined: 'last',
-        cell: ({ row: { original: g } }) => {
-          if (!g.scheduledTo) return <span className="text-sm text-muted-foreground">—</span>
-          const ended = g.scheduledTo < todayIso()
+        cell: ({ row: { original: game } }) => {
+          if (!game.scheduledTo) return <span className="text-sm text-muted-foreground">—</span>
+          const ended = game.scheduledTo < todayIso()
           return (
             <div className={cn('text-sm whitespace-nowrap', ended && 'text-muted-foreground')}>
-              {formatDay(g.scheduledTo, 'MMM d, yyyy')}
+              {formatDay(game.scheduledTo, 'MMM d, yyyy')}
               {ended && <p className="text-xs">ended</p>}
             </div>
           )
         },
       }),
-      col.accessor('updatedAt', {
+      columnHelper.accessor('updatedAt', {
         header: 'Updated',
-        cell: (c) => (
+        cell: (cellContext) => (
           <span className="text-sm text-muted-foreground">
-            {new Date(c.getValue()).toLocaleDateString()}
+            {new Date(cellContext.getValue()).toLocaleDateString()}
           </span>
         ),
       }),
-      col.display({
+      columnHelper.display({
         id: 'actions',
-        cell: ({ row: { original: g } }) => (
+        cell: ({ row: { original: game } }) => (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="ghost" size="icon-sm" aria-label="Actions">
@@ -255,24 +257,24 @@ export function GamesPage() {
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              <DropdownMenuItem onSelect={() => setAction({ kind: 'schedule', game: g })}>
+              <DropdownMenuItem onSelect={() => setAction({ kind: 'schedule', game })}>
                 <CalendarPlusIcon /> Schedule
               </DropdownMenuItem>
-              {g.status !== 'completed' && (
-                <DropdownMenuItem onSelect={() => finishGame(g.id)}>
+              {game.status !== 'completed' && (
+                <DropdownMenuItem onSelect={() => finishGame(game.id)}>
                   <TrophyIcon /> Finished early
                 </DropdownMenuItem>
               )}
-              <DropdownMenuItem onSelect={() => setOwned(g, !g.owned)}>
-                <ShoppingCartIcon /> {g.owned ? 'Mark as not bought' : 'Mark as bought'}
+              <DropdownMenuItem onSelect={() => setOwned(game, !game.owned)}>
+                <ShoppingCartIcon /> {game.owned ? 'Mark as not bought' : 'Mark as bought'}
               </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => setAction({ kind: 'edit', game: g })}>
+              <DropdownMenuItem onSelect={() => setAction({ kind: 'edit', game })}>
                 <PencilIcon /> Edit
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 variant="destructive"
-                onSelect={() => setAction({ kind: 'delete', game: g })}
+                onSelect={() => setAction({ kind: 'delete', game })}
               >
                 <Trash2Icon /> Delete
               </DropdownMenuItem>
@@ -292,15 +294,15 @@ export function GamesPage() {
     columns,
     state: {
       sorting,
-      globalFilter: q,
+      globalFilter: searchText,
       columnFilters,
     },
     onSortingChange: setSorting,
     autoResetPageIndex: false, // no pagination here
     // Search matches title, platform, genre or notes.
-    globalFilterFn: (row, _col, filter: string) => {
-      const g = row.original
-      const haystack = `${g.title} ${g.platform} ${g.genre} ${g.notes}`.toLowerCase()
+    globalFilterFn: (row, _columnId, filter: string) => {
+      const game = row.original
+      const haystack = `${game.title} ${game.platform} ${game.genre} ${game.notes}`.toLowerCase()
       return haystack.includes(filter.toLowerCase())
     },
     getCoreRowModel: getCoreRowModel(),
@@ -308,13 +310,14 @@ export function GamesPage() {
     getSortedRowModel: getSortedRowModel(),
   })
 
-  const countByStatus = (s: Game['status']) => games.filter((g) => g.status === s).length
+  const countByStatus = (statusToCount: Game['status']) =>
+    games.filter((game) => game.status === statusToCount).length
   const rows = table.getRowModel().rows
 
   // The day after your last plan ends (or today if nothing is scheduled ahead):
   // a good "From" date for the next game you schedule.
   const lastPlannedDay = allGames.reduce<string | null>(
-    (max, g) => (g.scheduledTo && (!max || g.scheduledTo > max) ? g.scheduledTo : max),
+    (max, game) => (game.scheduledTo && (!max || game.scheduledTo > max) ? game.scheduledTo : max),
     null,
   )
   const today = todayIso()
@@ -397,8 +400,13 @@ export function GamesPage() {
               size="sm"
               variant="outline"
               pressed={!!toBuy}
-              onPressedChange={(on) =>
-                navigate({ search: (s) => ({ ...s, toBuy: on || undefined }) })
+              onPressedChange={(isPressed) =>
+                navigate({
+                  search: (previousSearch) => ({
+                    ...previousSearch,
+                    toBuy: isPressed || undefined,
+                  }),
+                })
               }
             >
               {toBuy ? 'Showing only these' : 'Show only these'}
@@ -410,17 +418,20 @@ export function GamesPage() {
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <Tabs
           value={status ?? 'all'}
-          onValueChange={(v) =>
+          onValueChange={(selectedStatus) =>
             navigate({
-              search: (s) => ({ ...s, status: v === 'all' ? undefined : (v as Game['status']) }),
+              search: (previousSearch) => ({
+                ...previousSearch,
+                status: selectedStatus === 'all' ? undefined : (selectedStatus as Game['status']),
+              }),
             })
           }
         >
           <TabsList>
             <TabsTrigger value="all">All {!isPending && games.length}</TabsTrigger>
-            {GAME_STATUSES.map((s) => (
-              <TabsTrigger key={s} value={s}>
-                {STATUS_META[s].label} {!isPending && countByStatus(s)}
+            {GAME_STATUSES.map((tabStatus) => (
+              <TabsTrigger key={tabStatus} value={tabStatus}>
+                {STATUS_META[tabStatus].label} {!isPending && countByStatus(tabStatus)}
               </TabsTrigger>
             ))}
           </TabsList>
@@ -430,9 +441,15 @@ export function GamesPage() {
           <Input
             className="pl-8"
             placeholder="Search games…"
-            value={q}
-            onChange={(e) =>
-              navigate({ search: (s) => ({ ...s, q: e.target.value || undefined }), replace: true })
+            value={searchText}
+            onChange={(event) =>
+              navigate({
+                search: (previousSearch) => ({
+                  ...previousSearch,
+                  q: event.target.value || undefined,
+                }),
+                replace: true,
+              })
             }
           />
         </div>
@@ -441,19 +458,19 @@ export function GamesPage() {
       <Card className="py-0">
         <Table>
           <TableHeader>
-            {table.getHeaderGroups().map((hg) => (
-              <TableRow key={hg.id}>
-                {hg.headers.map((h) => {
-                  const sorted = h.column.getIsSorted()
+            {table.getHeaderGroups().map((headerGroup) => (
+              <TableRow key={headerGroup.id}>
+                {headerGroup.headers.map((header) => {
+                  const sorted = header.column.getIsSorted()
                   return (
-                    <TableHead key={h.id}>
-                      {h.column.getCanSort() && h.column.id !== 'actions' ? (
+                    <TableHead key={header.id}>
+                      {header.column.getCanSort() && header.column.id !== 'actions' ? (
                         <button
                           type="button"
                           className="flex items-center gap-1 hover:text-foreground"
-                          onClick={h.column.getToggleSortingHandler()}
+                          onClick={header.column.getToggleSortingHandler()}
                         >
-                          {flexRender(h.column.columnDef.header, h.getContext())}
+                          {flexRender(header.column.columnDef.header, header.getContext())}
                           {sorted === 'asc' ? (
                             <ArrowUpIcon className="size-3.5" />
                           ) : sorted === 'desc' ? (
@@ -463,7 +480,7 @@ export function GamesPage() {
                           )}
                         </button>
                       ) : (
-                        flexRender(h.column.columnDef.header, h.getContext())
+                        flexRender(header.column.columnDef.header, header.getContext())
                       )}
                     </TableHead>
                   )
@@ -500,18 +517,18 @@ export function GamesPage() {
       {/* Adding a game: same tabs, so you can schedule it before saving. */}
       <GameDialog
         open={dialog.open && action?.kind === 'add'}
-        onOpenChange={(o) => !o && close()}
+        onOpenChange={(isOpen) => !isOpen && close()}
       />
       {/* Edit and Schedule share one dialog: two tabs, opened on the one you picked. */}
       <GameDialog
         open={dialog.open && (action?.kind === 'edit' || action?.kind === 'schedule')}
-        onOpenChange={(o) => !o && close()}
+        onOpenChange={(isOpen) => !isOpen && close()}
         game={action?.kind === 'edit' || action?.kind === 'schedule' ? action.game : undefined}
         tab={action?.kind === 'schedule' ? 'schedule' : 'details'}
       />
       <AlertDialog
         open={dialog.open && action?.kind === 'delete'}
-        onOpenChange={(o) => !o && close()}
+        onOpenChange={(isOpen) => !isOpen && close()}
       >
         <AlertDialogContent>
           <AlertDialogHeader>

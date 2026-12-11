@@ -10,7 +10,7 @@ const { games, schedules } = schema
 
 export const backupRoutes = new Hono()
   /** Download everything as one JSON file. */
-  .get('/export', async (c) => {
+  .get('/export', async (context) => {
     const backup: BackupFile = {
       version: 1,
       exportedAt: new Date().toISOString(),
@@ -18,36 +18,36 @@ export const backupRoutes = new Hono()
       schedules: await db.select().from(schedules),
       settings: await currentSettings(),
     }
-    c.header(
+    context.header(
       'Content-Disposition',
       `attachment; filename="backlog-${backup.exportedAt.slice(0, 10)}.json"`,
     )
-    return c.json(backup)
+    return context.json(backup)
   })
 
   /** The automatic database copies in apps/server/data/backups/, newest first. */
-  .get('/auto', (c) => c.json<AutoBackupList>(listAutoBackups()))
+  .get('/auto', (context) => context.json<AutoBackupList>(listAutoBackups()))
 
   /** Replace ALL data with the contents of a backup file. */
-  .post('/import', validate('json', BackupFile), async (c) => {
-    const backup = c.req.valid('json')
+  .post('/import', validate('json', BackupFile), async (context) => {
+    const backup = context.req.valid('json')
     // Safety net: a copy of the current database, so a wrong import can be undone.
     try {
       await backupBeforeRestore()
-    } catch (err) {
-      console.error('Backup before restore failed:', err)
+    } catch (error) {
+      console.error('Backup before restore failed:', error)
       throw new HTTPException(500, {
         message: "Couldn't back up the current data first, so nothing was replaced",
       })
     }
     // Backups made before settings moved into the database have none: keep the current ones.
     const settings = { ...(await currentSettings()), ...backup.settings }
-    await db.transaction(async (tx) => {
-      await tx.delete(schedules)
-      await tx.delete(games)
-      if (backup.games.length) await tx.insert(games).values(backup.games)
-      if (backup.schedules.length) await tx.insert(schedules).values(backup.schedules)
-      await writeSettings(settings, tx)
+    await db.transaction(async (transaction) => {
+      await transaction.delete(schedules)
+      await transaction.delete(games)
+      if (backup.games.length) await transaction.insert(games).values(backup.games)
+      if (backup.schedules.length) await transaction.insert(schedules).values(backup.schedules)
+      await writeSettings(settings, transaction)
     })
-    return c.json({ games: backup.games.length, schedules: backup.schedules.length })
+    return context.json({ games: backup.games.length, schedules: backup.schedules.length })
   })

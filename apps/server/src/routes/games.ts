@@ -28,8 +28,8 @@ async function refuseDuplicate(
   candidate: { title?: string; steamAppId?: number | null },
   ignoreId?: number,
 ) {
-  const dup = findDuplicate(await duplicateCheckList(), candidate, ignoreId)
-  if (dup) throw new HTTPException(409, { message: duplicateMessage(dup) })
+  const duplicate = findDuplicate(await duplicateCheckList(), candidate, ignoreId)
+  if (duplicate) throw new HTTPException(409, { message: duplicateMessage(duplicate) })
 }
 
 /**
@@ -37,8 +37,8 @@ async function refuseDuplicate(
  * derived from the schedules (see packages/shared/src/played.ts).
  */
 function withStats(game: Game, gameSchedules: Schedule[], today: string): GameWithStats {
-  const starts = gameSchedules.map((s) => s.startDate).toSorted()
-  const ends = gameSchedules.map((s) => s.endDate).toSorted()
+  const starts = gameSchedules.map((schedule) => schedule.startDate).toSorted()
+  const ends = gameSchedules.map((schedule) => schedule.endDate).toSorted()
   return {
     ...game,
     playedHours: playedHours(gameSchedules, today),
@@ -49,24 +49,24 @@ function withStats(game: Game, gameSchedules: Schedule[], today: string): GameWi
 }
 
 export const gamesRoutes = new Hono()
-  .get('/', async (c) => {
+  .get('/', async (context) => {
     const [allGames, allSchedules] = await Promise.all([
       db.select().from(games).orderBy(desc(games.updatedAt)),
       db.select().from(schedules),
     ])
     const today = localToday()
-    const rows = allGames.map((g) =>
+    const rows = allGames.map((game) =>
       withStats(
-        g,
-        allSchedules.filter((s) => s.gameId === g.id),
+        game,
+        allSchedules.filter((schedule) => schedule.gameId === game.id),
         today,
       ),
     )
-    return c.json(rows)
+    return context.json(rows)
   })
 
-  .get('/:id', validate('param', IdParam), async (c) => {
-    const { id } = c.req.valid('param')
+  .get('/:id', validate('param', IdParam), async (context) => {
+    const { id } = context.req.valid('param')
     const [game] = await db.select().from(games).where(eq(games.id, id))
     if (!game) notFound('Game')
 
@@ -79,19 +79,19 @@ export const gamesRoutes = new Hono()
       ...withStats(game, gameSchedules, localToday()),
       schedules: gameSchedules,
     }
-    return c.json(detail)
+    return context.json(detail)
   })
 
-  .post('/', validate('json', GameInput), async (c) => {
-    const input = c.req.valid('json')
+  .post('/', validate('json', GameInput), async (context) => {
+    const input = context.req.valid('json')
     await refuseDuplicate(input)
     const [game] = await db.insert(games).values(input).returning()
-    return c.json(game, 201)
+    return context.json(game, 201)
   })
 
-  .patch('/:id', validate('param', IdParam), validate('json', GameUpdate), async (c) => {
-    const { id } = c.req.valid('param')
-    const patch = c.req.valid('json')
+  .patch('/:id', validate('param', IdParam), validate('json', GameUpdate), async (context) => {
+    const { id } = context.req.valid('param')
+    const patch = context.req.valid('json')
     // Only what actually changes is checked, so a game that already had a twin before this
     // rule existed can still be edited (status, notes…) without being blocked.
     if (patch.title !== undefined || patch.steamAppId !== undefined) {
@@ -115,24 +115,24 @@ export const gamesRoutes = new Hono()
       .where(eq(games.id, id))
       .returning()
     if (!game) notFound('Game')
-    return c.json(game)
+    return context.json(game)
   })
 
   /**
    * "Finished early": mark the game completed and end its plans today.
    * A plan running today now ends today; plans that haven't started yet are removed.
    */
-  .post('/:id/finish', validate('param', IdParam), async (c) => {
-    const { id } = c.req.valid('param')
+  .post('/:id/finish', validate('param', IdParam), async (context) => {
+    const { id } = context.req.valid('param')
     const today = localToday()
-    const result = await db.transaction(async (tx) => {
-      const [game] = await tx
+    const result = await db.transaction(async (transaction) => {
+      const [game] = await transaction
         .update(games)
         .set({ status: 'completed', updatedAt: now() })
         .where(eq(games.id, id))
         .returning()
       if (!game) notFound('Game')
-      const ended = await tx
+      const ended = await transaction
         .update(schedules)
         .set({ endDate: today })
         .where(
@@ -143,18 +143,18 @@ export const gamesRoutes = new Hono()
           ),
         )
         .returning({ id: schedules.id })
-      const removed = await tx
+      const removed = await transaction
         .delete(schedules)
         .where(and(eq(schedules.gameId, id), gt(schedules.startDate, today)))
         .returning({ id: schedules.id })
       return { game, endedPlans: ended.length, removedPlans: removed.length }
     })
-    return c.json(result)
+    return context.json(result)
   })
 
-  .delete('/:id', validate('param', IdParam), async (c) => {
-    const { id } = c.req.valid('param')
+  .delete('/:id', validate('param', IdParam), async (context) => {
+    const { id } = context.req.valid('param')
     const [game] = await db.delete(games).where(eq(games.id, id)).returning({ id: games.id })
     if (!game) notFound('Game')
-    return c.body(null, 204)
+    return context.body(null, 204)
   })

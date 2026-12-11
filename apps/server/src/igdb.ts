@@ -22,25 +22,25 @@ async function accessToken() {
     client_secret: clientSecret!,
     grant_type: 'client_credentials',
   })
-  const res = await fetch(`https://id.twitch.tv/oauth2/token?${params}`, {
+  const response = await fetch(`https://id.twitch.tv/oauth2/token?${params}`, {
     method: 'POST',
     signal: AbortSignal.timeout(6000),
   })
-  if (!res.ok) {
-    console.error('Twitch token request failed:', res.status, await res.text())
+  if (!response.ok) {
+    console.error('Twitch token request failed:', response.status, await response.text())
     throw new HTTPException(502, {
       message:
         'IGDB login failed. Check TWITCH_CLIENT_ID / TWITCH_CLIENT_SECRET in apps/server/.env',
     })
   }
-  const data = (await res.json()) as { access_token: string; expires_in: number }
+  const data = (await response.json()) as { access_token: string; expires_in: number }
   token = { value: data.access_token, expiresAt: Date.now() + (data.expires_in - 3600) * 1000 }
   return token.value
 }
 
 /** One IGDB query (their "Apicalypse" text syntax). Retries once with a fresh token on 401. */
 async function igdb<T>(endpoint: string, query: string, retry = true): Promise<T> {
-  const res = await fetch(`${IGDB}/${endpoint}`, {
+  const response = await fetch(`${IGDB}/${endpoint}`, {
     method: 'POST',
     headers: {
       'Client-ID': clientId!,
@@ -49,19 +49,19 @@ async function igdb<T>(endpoint: string, query: string, retry = true): Promise<T
     },
     body: query,
     signal: AbortSignal.timeout(6000),
-  }).catch((err) => {
-    console.error('IGDB request failed:', err)
+  }).catch((error) => {
+    console.error('IGDB request failed:', error)
     throw new HTTPException(502, { message: 'Could not reach IGDB right now' })
   })
-  if (res.status === 401 && retry) {
+  if (response.status === 401 && retry) {
     token = null
     return igdb(endpoint, query, false)
   }
-  if (!res.ok) {
-    console.error(`IGDB ${endpoint} responded ${res.status}:`, await res.text())
+  if (!response.ok) {
+    console.error(`IGDB ${endpoint} responded ${response.status}:`, await response.text())
     throw new HTTPException(502, { message: 'IGDB returned an error' })
   }
-  return (await res.json()) as T
+  return (await response.json()) as T
 }
 
 /** Strings inside Apicalypse queries are double-quoted. */
@@ -76,7 +76,9 @@ async function findGameId(steamAppId: number | undefined, title: string | undefi
       'external_games',
       `fields game, url; where uid = ${quote(String(steamAppId))}; limit 50;`,
     )
-    const steam = links.find((l) => l.game && l.url?.includes('store.steampowered.com/app/'))
+    const steam = links.find(
+      (link) => link.game && link.url?.includes('store.steampowered.com/app/'),
+    )
     if (steam?.game) return steam.game
   }
   if (title) {
@@ -85,7 +87,7 @@ async function findGameId(steamAppId: number | undefined, title: string | undefi
       `search ${quote(title)}; fields id, name; limit 10;`,
     )
     // Prefer an exact title match; otherwise IGDB's best search hit.
-    return (found.find((g) => normalize(g.name) === normalize(title)) ?? found[0])?.id ?? null
+    return (found.find((game) => normalize(game.name) === normalize(title)) ?? found[0])?.id ?? null
   }
   return null
 }
@@ -127,41 +129,71 @@ type IgdbGame = {
   genres?: { name: string }[]
   themes?: { name: string }[]
   version_parent?: number
-  parent_game?: number
+  game_type?: number
+  total_rating_count?: number
+  hypes?: number
 }
 
 /** IGDB image sizes: https://api-docs.igdb.com/#images */
-export const igdbImage = (img: Image, size: string) =>
-  `https://images.igdb.com/igdb/image/upload/t_${size}/${img.image_id}.jpg`
+export const igdbImage = (image: Image, size: string) =>
+  `https://images.igdb.com/igdb/image/upload/t_${size}/${image.image_id}.jpg`
 
 /**
  * A wide picture, like Steam's banners (the app shows covers in wide slots): key art first,
  * then a screenshot. Portrait box art only when there's nothing else.
  */
-export function wideImage(g: IgdbGame, size: 'screenshot_med' | 'screenshot_big') {
-  const wide = g.artworks?.[0] ?? g.screenshots?.[0]
+export function wideImage(game: IgdbGame, size: 'screenshot_med' | 'screenshot_big') {
+  const wide = game.artworks?.[0] ?? game.screenshots?.[0]
   if (wide) return igdbImage(wide, size)
-  return g.cover ? igdbImage(g.cover, size === 'screenshot_big' ? 'cover_big' : 'cover_small') : ''
+  return game.cover
+    ? igdbImage(game.cover, size === 'screenshot_big' ? 'cover_big' : 'cover_small')
+    : ''
 }
 
 /** The Steam app id, when IGDB links the game to its Steam store page. */
-export function steamIdOf(g: IgdbGame) {
-  for (const e of g.external_games ?? []) {
-    const m = e.url?.match(/store\.steampowered\.com\/app\/(\d+)/)
-    if (m) return Number(m[1])
+export function steamIdOf(game: IgdbGame) {
+  for (const storeLink of game.external_games ?? []) {
+    const steamUrlMatch = storeLink.url?.match(/store\.steampowered\.com\/app\/(\d+)/)
+    if (steamUrlMatch) return Number(steamUrlMatch[1])
   }
   return null
 }
 
 const IMAGES = 'cover.image_id, artworks.image_id, screenshots.image_id'
 
-/** Search by title. Leaves out editions and DLC (they point at a parent game). */
-export async function searchIgdb(q: string, limit = 15) {
-  const found = await igdb<IgdbGame[]>(
+/**
+ * IGDB game types that are a whole game you'd play. Left out: DLC (1), expansions (2), bundles (3),
+ * mods (5), episodes (6), seasons (7), forks (12), packs (13) and updates (14).
+ * https://api-docs.igdb.com/#game-type
+ */
+const WHOLE_GAMES = new Set([0, 4, 8, 9, 10, 11]) // main, standalone expansion, remake, remaster, expanded, port
+
+/** How many players rated the game, plus how many are waiting for it (for unreleased ones). */
+export const igdbPopularity = (game: IgdbGame) => (game.total_rating_count ?? 0) + (game.hypes ?? 0)
+
+/**
+ * Search by title, 50 hits. `all` is everything IGDB found (DLC and editions too), used to rank
+ * Steam's results by popularity. `games` keeps whole games only (not editions, DLC or mods), most
+ * played first; ones nobody has rated or is waiting for (fan remakes, demakes…) are dropped unless
+ * the title matches exactly. IGDB's own ranking puts those high, and files some big games oddly
+ * (its main "Minecraft" is a port of "Minecraft: Java Edition"), hence sorting here.
+ */
+export async function searchIgdb(query: string) {
+  const all = await igdb<IgdbGame[]>(
     'games',
-    `search ${quote(q)}; fields name, first_release_date, ${IMAGES}, external_games.url, version_parent, parent_game; limit ${limit};`,
+    `search ${quote(query)}; fields name, first_release_date, ${IMAGES}, external_games.url, game_type, version_parent, total_rating_count, hypes; limit 50;`,
   )
-  return found.filter((g) => !g.version_parent && !g.parent_game)
+  const exact = (game: IgdbGame) => normalize(game.name) === normalize(query)
+  const games = all
+    .filter(
+      (game) =>
+        !game.version_parent && (game.game_type === undefined || WHOLE_GAMES.has(game.game_type)),
+    )
+    .filter((game) => igdbPopularity(game) > 0 || exact(game))
+    .toSorted(
+      (a, b) => Number(exact(b)) - Number(exact(a)) || igdbPopularity(b) - igdbPopularity(a),
+    )
+  return { all, games }
 }
 
 export async function igdbGame(id: number) {
