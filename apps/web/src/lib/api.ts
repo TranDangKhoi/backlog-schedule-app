@@ -1,5 +1,7 @@
 import type {
   AutoBackupList,
+  ExchangeRate,
+  PriceCheckResult,
   Settings,
   SettingsResponse,
   SettingsUpdate,
@@ -88,6 +90,11 @@ export const api = {
     steam: (appId: number) => request<GameLookupDetails>(`/lookup/steam/${appId}`),
     timeToBeat: (params: { steamAppId?: number; title?: string }) =>
       request<TimeToBeatLookup>(`/lookup/time-to-beat${qs(params)}`),
+  },
+  prices: {
+    rate: (from: string, to: string) => request<ExchangeRate>(`/prices/rate${qs({ from, to })}`),
+    /** Fill in Steam prices for upcoming games that have none yet. */
+    check: () => request<PriceCheckResult>('/prices/check', { method: 'POST' }),
   },
   settings: {
     get: () => request<SettingsResponse>('/settings'),

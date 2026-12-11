@@ -9,9 +9,11 @@ A small personal app to track your game backlog and plan **what** you'll play, *
 ## Features
 
 - **Backlog**: games with status (backlog / playing / paused / completed / dropped), priority, platforms and genres (multi-select tags with search, or type your own), estimated length, cover and notes. Sortable, searchable table with status tabs, each game's scheduled From/To dates, and the next free day for planning your next game.
+- **No duplicates**: a game can't be added twice: same Steam game, or same title ignoring case, spacing, punctuation, accents and ™/®. The add form warns as you type, Steam suggestions you already have are marked "In backlog", and the Steam library import skips them.
 - **Steam autocomplete**: type a title to get live suggestions from the Steam store. Picking one fills in the cover, genres, platform, release date and (with IGDB keys) hours to beat, and links the Steam page. Every field stays editable, and you can type any name, so unreleased or non-Steam games work too.
 - **Steam library import**: pick games you own on Steam (with their playtime, so you can spot the never-played ones) and add them to the backlog in one go. Needs a free Steam Web API key, see below.
 - **Release dates**: games that aren't out yet show their release date, can't be scheduled before it (and "Close gaps" won't move them earlier), and appear in a **Releasing soon** card on the dashboard.
+- **Prices**: each game can have a price and a sale %; the price you pay updates as you type the sale. Prices come from your **Steam store region (Ukraine, in ₴ UAH)** and are shown with their value in **Vietnamese đồng (≈ ₫)** at the day's exchange rate ([open.er-api.com](https://open.er-api.com), with [currency-api](https://github.com/fawazahmed0/exchange-api) as backup). Picking a Steam game fills in its price, and upcoming Steam games without a price get one automatically as soon as Steam opens pre-purchase (checked every 12 hours, or with **Check Steam prices** on the dashboard). A price you typed is never overwritten; **Get Steam price** in the game form replaces it on purpose. The **Releasing soon** card lists every upcoming game with its price and the total. To use another store or currency, change `STORE_COUNTRY` / `STORE_CURRENCY` / `DISPLAY_CURRENCY` in `packages/shared/src/prices.ts`.
 - **Schedules**: "play X for N hours/day from date A to date B, on these weekdays". A game can have several schedules.
   - Live summary while you plan: number of play days and total hours.
   - **Fit to estimate**: sets the end date so the plan covers the hours left to beat the game.
@@ -133,6 +135,8 @@ The server only listens on `127.0.0.1`, so other computers on your network can't
 | GET                  | `/api/lookup/search?q=`                       | Live Steam search (proxied)                                  |
 | GET                  | `/api/lookup/steam/:appId`                    | Steam details: cover, genres (+ SteamSpy tags), release      |
 | GET                  | `/api/lookup/time-to-beat?steamAppId=&title=` | Hours to beat from IGDB (needs keys, see above)              |
+| GET                  | `/api/prices/rate?from=UAH&to=VND`            | Exchange rate (cached 6 h)                                   |
+| POST                 | `/api/prices/check`                           | Fill Steam prices for upcoming games that have none          |
 | GET / POST           | `/api/backup/export`, `/import`               | JSON backup / restore (replaces all, incl. settings)         |
 | GET                  | `/api/backup/auto`                            | Automatic database copies, newest first                      |
 | GET / PATCH          | `/api/settings`                               | App settings (`settings: null` until first saved)            |

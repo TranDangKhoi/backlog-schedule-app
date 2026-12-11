@@ -10,28 +10,10 @@ import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 import { igdbConfigured, timeToBeat } from '../igdb'
 import { IdParam, validate } from '../lib'
+import { steamPrice } from '../prices'
+import { steamStore as steam } from '../steam-store'
 
-/**
- * Game lookup via Steam's public store API (no API key needed).
- * The browser can't call Steam directly (CORS), so we proxy it here.
- * Nothing is cached server-side: results are always live from Steam.
- */
-const STEAM = 'https://store.steampowered.com/api'
-
-/** Steam occasionally stalls a request, so use a short timeout and retry once. */
-async function steam<T>(path: string, attempts = 2): Promise<T> {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      const res = await fetch(`${STEAM}${path}`, { signal: AbortSignal.timeout(4000) })
-      if (!res.ok) throw new Error(`Steam responded ${res.status}`)
-      return (await res.json()) as T
-    } catch (err) {
-      if (attempt < attempts) continue
-      console.error('Steam lookup failed:', err)
-      throw new HTTPException(502, { message: 'Could not reach Steam right now' })
-    }
-  }
-}
+/** Game lookup via Steam's public store API (see ../steam-store.ts). */
 
 /** Soundtrack listings clutter search results ("OST" as a whole word only, so "Ghost" is kept). */
 const MUSIC_ONLY = /soundtrack|\bOST\b/i
@@ -119,6 +101,7 @@ type SteamDetails = Record<
       header_image: string
       genres?: { description: string }[]
       release_date?: { coming_soon: boolean; date: string }
+      is_free?: boolean
     }
   }
 >
@@ -141,9 +124,11 @@ export const lookupRoutes = new Hono()
 
   .get('/steam/:id', validate('param', IdParam), async (c) => {
     const { id } = c.req.valid('param')
-    const [data, tags] = await Promise.all([
+    const [data, tags, price] = await Promise.all([
       steam<SteamDetails>(`/appdetails?appids=${id}&l=english&cc=US`),
       steamSpyTags(id),
+      // From your own store region (prices differ per country). Optional: details still load.
+      steamPrice(id).catch(() => null),
     ])
     const app = data[id]
     if (!app?.success || !app.data)
@@ -161,6 +146,8 @@ export const lookupRoutes = new Hono()
       releaseDate: app.data.release_date?.date ?? '',
       releaseDateIso: parseSteamDate(app.data.release_date?.date ?? ''),
       comingSoon: app.data.release_date?.coming_soon ?? false,
+      price,
+      isFree: app.data.is_free ?? false,
     }
     return c.json(details)
   })

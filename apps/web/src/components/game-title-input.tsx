@@ -15,6 +15,8 @@ type Props = {
   onBlur?: () => void
   /** Called when a Steam suggestion is picked. Typing freely never requires picking one. */
   onPick: (suggestion: GameSuggestion) => void
+  /** Marks suggestions you already have (picking one then shows the duplicate error). */
+  isInBacklog?: (suggestion: GameSuggestion) => boolean
   autoFocus?: boolean
 }
 
@@ -22,7 +24,15 @@ type Props = {
  * Text input with live Steam suggestions. It's still a plain text field: any title is accepted,
  * so unreleased or non-Steam games can be typed in as-is.
  */
-export function GameTitleInput({ id, value, onChange, onBlur, onPick, autoFocus }: Props) {
+export function GameTitleInput({
+  id,
+  value,
+  onChange,
+  onBlur,
+  onPick,
+  isInBacklog,
+  autoFocus,
+}: Props) {
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(-1)
   const term = useDebouncedValue(value.trim(), 300)
@@ -99,26 +109,35 @@ export function GameTitleInput({ id, value, onChange, onBlur, onPick, autoFocus 
           </p>
         ) : (
           <ul role="listbox" className="max-h-72 overflow-y-auto">
-            {suggestions.map((s, i) => (
-              <li key={s.steamAppId} role="option" aria-selected={i === active}>
-                <button
-                  type="button"
-                  className={cn(
-                    'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted',
-                    i === active && 'bg-muted',
-                  )}
-                  onMouseDown={(e) => e.preventDefault()} // don't blur the input
-                  onClick={() => pick(s)}
-                >
-                  <img
-                    src={s.thumbnail}
-                    alt=""
-                    className="h-6 w-16 shrink-0 rounded object-cover"
-                  />
-                  <span className="truncate">{s.name}</span>
-                </button>
-              </li>
-            ))}
+            {suggestions.map((s, i) => {
+              const owned = isInBacklog?.(s) ?? false
+              return (
+                <li key={s.steamAppId} role="option" aria-selected={i === active}>
+                  <button
+                    type="button"
+                    className={cn(
+                      'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted',
+                      i === active && 'bg-muted',
+                      owned && 'opacity-60',
+                    )}
+                    onMouseDown={(e) => e.preventDefault()} // don't blur the input
+                    onClick={() => pick(s)}
+                  >
+                    <img
+                      src={s.thumbnail}
+                      alt=""
+                      className="h-6 w-16 shrink-0 rounded object-cover"
+                    />
+                    <span className="truncate">{s.name}</span>
+                    {owned && (
+                      <span className="ml-auto shrink-0 rounded border px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                        In backlog
+                      </span>
+                    )}
+                  </button>
+                </li>
+              )
+            })}
           </ul>
         )}
       </PopoverContent>

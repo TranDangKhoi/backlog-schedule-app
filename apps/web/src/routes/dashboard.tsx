@@ -1,6 +1,7 @@
 import { PageHeader } from '@/components/app-layout'
-import { GameCover, releaseCountdown } from '@/components/game-badges'
-import { GameFormDialog } from '@/components/game-form-dialog'
+import { GameCover } from '@/components/game-badges'
+import { GameDialog } from '@/components/game-dialog'
+import { ReleasingSoonCard } from '@/components/releasing-soon-card'
 import { ScheduleFormDialog } from '@/components/schedule-form-dialog'
 import { DashboardSkeleton } from '@/components/skeletons'
 import { Button } from '@/components/ui/button'
@@ -35,7 +36,7 @@ import type { GameWithStats, ScheduleWithGame } from '@backlog/shared'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { differenceInCalendarDays, parseISO } from 'date-fns'
-import { CalendarClockIcon, CalendarPlusIcon, CheckIcon, PlusIcon } from 'lucide-react'
+import { CalendarPlusIcon, CheckIcon, PlusIcon } from 'lucide-react'
 
 export function DashboardPage() {
   useDocumentTitle('Dashboard')
@@ -73,17 +74,6 @@ export function DashboardPage() {
     )
     .toSorted((a, b) => a.startDate.localeCompare(b.startDate))
     .slice(0, 5)
-  // Games on your list that aren't out yet, next release first.
-  const releasingSoon = games
-    .filter(
-      (g) =>
-        g.releaseDate &&
-        g.releaseDate > today &&
-        g.status !== 'completed' &&
-        g.status !== 'dropped',
-    )
-    .toSorted((a, b) => a.releaseDate!.localeCompare(b.releaseDate!))
-    .slice(0, 6)
 
   if (games.length === 0) {
     return (
@@ -236,40 +226,9 @@ export function DashboardPage() {
         </Card>
       </div>
 
-      {releasingSoon.length > 0 && (
-        <Card className="mt-4">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <CalendarClockIcon className="size-5 text-sky-600 dark:text-sky-400" /> Releasing soon
-            </CardTitle>
-            <CardDescription>
-              Games on your list that aren't out yet. They can be scheduled from release day.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {releasingSoon.map((g) => (
-              <div key={g.id} className="flex items-center gap-3">
-                <GameCover url={g.coverUrl} title={g.title} className="h-10 w-20" />
-                <div className="min-w-0 flex-1">
-                  <Link
-                    to="/games/$gameId"
-                    params={{ gameId: g.id }}
-                    className="block truncate text-sm font-medium hover:underline"
-                  >
-                    {g.title}
-                  </Link>
-                  <p className="text-xs text-muted-foreground">
-                    {formatDay(g.releaseDate!, 'EEE, MMM d, yyyy')} ·{' '}
-                    {releaseCountdown(g.releaseDate!, today)}
-                  </p>
-                </div>
-              </div>
-            ))}
-          </CardContent>
-        </Card>
-      )}
+      <ReleasingSoonCard games={games} today={today} />
 
-      <GameFormDialog {...addGame.props} />
+      <GameDialog {...addGame.props} />
       <ScheduleFormDialog {...scheduleDialog.props} gameId={scheduleDialog.data} />
     </>
   )

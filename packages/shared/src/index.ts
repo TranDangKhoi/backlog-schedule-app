@@ -1,9 +1,12 @@
 import { z } from 'zod'
 import type { GapMove } from './gaps'
+import { STORE_CURRENCY, type SteamPrice } from './prices'
 
 export * from './played'
 export * from './gaps'
 export * from './tags'
+export * from './duplicates'
+export * from './prices'
 
 /**
  * Shared zod schemas — the single source of truth for what the API accepts and returns.
@@ -59,6 +62,16 @@ const gameFields = z.object({
   steamAppId: z.number().int().positive().nullable(),
   /** YYYY-MM-DD. A date in the future = not out yet: it can't be scheduled before then. */
   releaseDate: IsoDate.nullable(),
+  /** Full price before any sale, in `priceCurrency` (e.g. 1799 = ₴1,799). null = unknown. */
+  price: z.number().min(0, "Price can't be negative").max(1_000_000_000).nullable(),
+  /** ISO 4217 code. Prices from Steam come in your store's currency (UAH for Ukraine). */
+  priceCurrency: z.string().regex(/^[A-Z]{3}$/, 'Use a 3-letter currency code'),
+  /** Discount off `price`, 0–100. See `salePrice`. */
+  salePercent: z
+    .number()
+    .int('Whole percent only')
+    .min(0, "Sale can't be negative")
+    .max(100, "Sale can't be more than 100%"),
   notes: z.string().max(5000),
 })
 
@@ -72,6 +85,9 @@ export const GameInput = gameFields.extend({
   coverUrl: f.coverUrl.default(''),
   steamAppId: f.steamAppId.default(null),
   releaseDate: f.releaseDate.default(null),
+  price: f.price.default(null),
+  priceCurrency: f.priceCurrency.default(STORE_CURRENCY),
+  salePercent: f.salePercent.default(0),
   notes: f.notes.default(''),
 })
 export type GameInput = z.input<typeof GameInput>
@@ -164,6 +180,9 @@ export type GameLookupDetails = {
   /** The same as YYYY-MM-DD, or null when Steam doesn't give an exact day. */
   releaseDateIso: string | null
   comingSoon: boolean
+  /** Price in your Steam store (STORE_COUNTRY). null = not on sale there yet (no pre-purchase). */
+  price: SteamPrice | null
+  isFree: boolean
 }
 
 /** Time to beat from IGDB, in hours (rounded to 0.5). null = IGDB has no number for that style. */
