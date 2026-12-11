@@ -3,18 +3,22 @@ import {
   joinTags,
   type GameLookupDetails,
   type GameSuggestion,
+  type IgdbGameDetails,
   type TimeToBeatLookup,
 } from '@backlog/shared'
 import { Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
-import { igdbConfigured, timeToBeat } from '../igdb'
+import { igdbConfigured, igdbGame, searchIgdb, steamIdOf, timeToBeat, wideImage } from '../igdb'
 import { IdParam, validate } from '../lib'
 import { steamPrice } from '../prices'
 import { ownsOnSteam } from './steam'
 import { steamStore as steam } from '../steam-store'
 
-/** Game lookup via Steam's public store API (see ../steam-store.ts). */
+/**
+ * Game lookup via Steam's public store API (see ../steam-store.ts), plus IGDB (when its keys
+ * are set) for games Steam doesn't sell.
+ */
 
 /** Soundtrack listings clutter search results ("OST" as a whole word only, so "Ghost" is kept). */
 const MUSIC_ONLY = /soundtrack|\bOST\b/i
@@ -41,6 +45,8 @@ async function steamSpyTags(appId: number): Promise<string[]> {
   }
 }
 
+/** IGDB suggestions shown after Steam's, so the list stays short. */
+const MAX_IGDB_RESULTS = 5
 /** Max genres filled in from Steam. You can still add more by hand. */
 const MAX_STEAM_GENRES = 5
 const normalize = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, '')
@@ -54,6 +60,16 @@ const TAG_ALIASES: Record<string, string> = {
   interactivefiction: 'Interactive Story',
   creaturecollector: 'Monster Taming',
   firstpersonshooter: 'FPS',
+  // IGDB's genre and theme names
+  roleplayingrpg: 'RPG',
+  platform: 'Platformer',
+  realtimestrategyrts: 'Real-time Strategy',
+  turnbasedstrategytbs: 'Turn-based Strategy',
+  hackandslashbeatemup: 'Hack and Slash',
+  cardboardgame: 'Card Game',
+  simulator: 'Simulation',
+  sport: 'Sports',
+  pointandclick: 'Point & Click',
 }
 /** Real tags/genres, but they describe how you play rather than what the game is. */
 const SKIP_TAGS = new Set(['multiplayer', 'coop', 'indie'])
@@ -113,15 +129,77 @@ export const lookupRoutes = new Hono()
     validate('query', z.object({ q: z.string().trim().min(2).max(100) })),
     async (c) => {
       const { q } = c.req.valid('query')
-      const data = await steam<SteamSearch>(
-        `/storesearch/?term=${encodeURIComponent(q)}&l=english&cc=US`,
-      )
-      const results: GameSuggestion[] = data.items
-        .filter((i) => i.type === 'app' && !MUSIC_ONLY.test(i.name))
-        .map((i) => ({ steamAppId: i.id, name: i.name, thumbnail: i.tiny_image }))
-      return c.json(results)
+      // Both at once. Either one failing still gives the other's results.
+      const [fromSteam, fromIgdb] = await Promise.allSettled([
+        steam<SteamSearch>(`/storesearch/?term=${encodeURIComponent(q)}&l=english&cc=US`),
+        igdbConfigured() ? searchIgdb(q) : Promise.resolve([]),
+      ])
+      if (fromSteam.status === 'rejected' && fromIgdb.status === 'rejected') throw fromSteam.reason
+      if (fromIgdb.status === 'rejected') console.error('IGDB search failed:', fromIgdb.reason)
+
+      const steamResults: GameSuggestion[] =
+        fromSteam.status === 'fulfilled'
+          ? fromSteam.value.items
+              .filter((i) => i.type === 'app' && !MUSIC_ONLY.test(i.name))
+              .map((i) => ({
+                source: 'steam',
+                steamAppId: i.id,
+                igdbId: null,
+                name: i.name,
+                thumbnail: i.tiny_image,
+                year: null,
+              }))
+          : []
+
+      // IGDB fills the gaps: games Steam didn't return (not sold there, or ranked too low).
+      const seenIds = new Set(steamResults.map((s) => s.steamAppId))
+      const seenNames = new Set(steamResults.map((s) => normalize(s.name)))
+      const igdbResults: GameSuggestion[] = []
+      for (const g of fromIgdb.status === 'fulfilled' ? fromIgdb.value : []) {
+        const steamAppId = steamIdOf(g)
+        if ((steamAppId && seenIds.has(steamAppId)) || seenNames.has(normalize(g.name))) continue
+        seenNames.add(normalize(g.name))
+        igdbResults.push({
+          source: 'igdb',
+          steamAppId,
+          igdbId: g.id,
+          name: g.name,
+          thumbnail: wideImage(g, 'screenshot_med'),
+          year: g.first_release_date
+            ? new Date(g.first_release_date * 1000).getUTCFullYear()
+            : null,
+        })
+      }
+
+      // An exact title match goes first ("Minecraft" before "Minecraft Dungeons"), then Steam.
+      const exact = (s: GameSuggestion) => normalize(s.name) === normalize(q)
+      const results = [...steamResults, ...igdbResults.slice(0, MAX_IGDB_RESULTS)]
+      return c.json(results.filter(exact).concat(results.filter((s) => !exact(s))))
     },
   )
+
+  .get('/igdb/:id', validate('param', IdParam), async (c) => {
+    if (!igdbConfigured()) throw new HTTPException(404, { message: 'IGDB is not set up' })
+    const { id } = c.req.valid('param')
+    const g = await igdbGame(id)
+    if (!g) throw new HTTPException(404, { message: 'Game not found on IGDB' })
+    const released = g.first_release_date ? new Date(g.first_release_date * 1000) : null
+    const details: IgdbGameDetails = {
+      igdbId: id,
+      name: g.name,
+      coverUrl: wideImage(g, 'screenshot_big'),
+      genre: joinTags(
+        pickGenres(
+          [...(g.genres ?? []), ...(g.themes ?? [])].map((x) => x.name),
+          [],
+        ),
+      ),
+      releaseDateIso: released ? released.toISOString().slice(0, 10) : null,
+      comingSoon: released ? released.getTime() > Date.now() : false,
+      steamAppId: steamIdOf(g),
+    }
+    return c.json(details)
+  })
 
   .get('/steam/:id', validate('param', IdParam), async (c) => {
     const { id } = c.req.valid('param')

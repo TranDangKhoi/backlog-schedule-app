@@ -13,7 +13,7 @@ type Props = {
   value: string
   onChange: (value: string) => void
   onBlur?: () => void
-  /** Called when a Steam suggestion is picked. Typing freely never requires picking one. */
+  /** Called when a suggestion is picked. Typing freely never requires picking one. */
   onPick: (suggestion: GameSuggestion) => void
   /** Marks suggestions you already have (picking one then shows the duplicate error). */
   isInBacklog?: (suggestion: GameSuggestion) => boolean
@@ -21,7 +21,8 @@ type Props = {
 }
 
 /**
- * Text input with live Steam suggestions. It's still a plain text field: any title is accepted,
+ * Text input with live suggestions from Steam, plus IGDB (when set up) for games Steam doesn't
+ * sell. It's still a plain text field: any title is accepted,
  * so unreleased or non-Steam games can be typed in as-is.
  */
 export function GameTitleInput({
@@ -64,7 +65,7 @@ export function GameTitleInput({
             aria-expanded={visible}
             aria-autocomplete="list"
             value={value}
-            placeholder="Start typing to search Steam, or enter any name"
+            placeholder="Start typing to search for a game, or enter any name"
             onChange={(e) => {
               onChange(e.target.value)
               setOpen(true)
@@ -105,14 +106,18 @@ export function GameTitleInput({
       >
         {isError ? (
           <p className="px-2 py-1.5 text-xs text-muted-foreground">
-            Steam search is unavailable. You can still type the name.
+            Game search is unavailable. You can still type the name.
           </p>
         ) : (
           <ul role="listbox" className="max-h-72 overflow-y-auto">
             {suggestions.map((s, i) => {
               const owned = isInBacklog?.(s) ?? false
               return (
-                <li key={s.steamAppId} role="option" aria-selected={i === active}>
+                <li
+                  key={`${s.source}-${s.steamAppId ?? s.igdbId}`}
+                  role="option"
+                  aria-selected={i === active}
+                >
                   <button
                     type="button"
                     className={cn(
@@ -123,14 +128,29 @@ export function GameTitleInput({
                     onMouseDown={(e) => e.preventDefault()} // don't blur the input
                     onClick={() => pick(s)}
                   >
-                    <img
-                      src={s.thumbnail}
-                      alt=""
-                      className="h-6 w-16 shrink-0 rounded object-cover"
-                    />
-                    <span className="truncate">{s.name}</span>
+                    {s.thumbnail ? (
+                      <img
+                        src={s.thumbnail}
+                        alt=""
+                        className="h-6 w-16 shrink-0 rounded object-cover"
+                      />
+                    ) : (
+                      <span className="h-6 w-16 shrink-0 rounded bg-muted" />
+                    )}
+                    <span className="min-w-0 flex-1 truncate">{s.name}</span>
+                    {s.year && (
+                      <span className="shrink-0 text-xs text-muted-foreground">{s.year}</span>
+                    )}
+                    {s.source === 'igdb' && !s.steamAppId && (
+                      <span
+                        title="Not sold on Steam. Details come from IGDB."
+                        className="shrink-0 rounded border px-1.5 py-0.5 text-[10px] text-muted-foreground"
+                      >
+                        Not on Steam
+                      </span>
+                    )}
                     {owned && (
-                      <span className="ml-auto shrink-0 rounded border px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                      <span className="shrink-0 rounded border px-1.5 py-0.5 text-[10px] text-muted-foreground">
                         In backlog
                       </span>
                     )}

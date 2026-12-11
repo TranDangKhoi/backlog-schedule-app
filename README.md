@@ -10,7 +10,7 @@ A small personal app to track your game backlog and plan **what** you'll play, *
 
 - **Backlog**: games with status (backlog / playing / paused / completed / dropped), priority, platforms and genres (multi-select tags with search, or type your own), estimated length, cover and notes. Sortable, searchable table with status tabs, each game's scheduled From/To dates, and the next free day for planning your next game.
 - **No duplicates**: a game can't be added twice: same Steam game, or same title ignoring case, spacing, punctuation, accents and ™/®. The add form warns as you type, Steam suggestions you already have are marked "In backlog", and the Steam library import skips them.
-- **Steam autocomplete**: type a title to get live suggestions from the Steam store. Picking one fills in the cover, genres, platform, release date and (with IGDB keys) hours to beat, and links the Steam page. Every field stays editable, and you can type any name, so unreleased or non-Steam games work too.
+- **Steam autocomplete**: type a title to get live suggestions from the Steam store. Picking one fills in the cover, genres, platform, release date and (with IGDB keys) hours to beat, and links the Steam page. Every field stays editable, and you can type any name, so unreleased or non-Steam games work too. With IGDB keys (below), games Steam doesn't sell (Minecraft, Epic exclusives like Alan Wake 2…) show up in the same list, marked **Not on Steam**, and picking one fills in their cover art, genres and release date.
 - **Steam library import**: pick games you own on Steam (with their playtime, so you can spot the never-played ones) and add them to the backlog in one go. Needs a free Steam Web API key, see below.
 - **Release dates**: games that aren't out yet show their release date, can't be scheduled before it (and "Close gaps" won't move them earlier), and appear in a **Releasing soon** card on the dashboard.
 - **Prices**: each game can have a price and a sale %; the price you pay updates as you type the sale. Prices come from your **Steam store region (Ukraine, in ₴ UAH)** and are shown with their value in **Vietnamese đồng (≈ ₫)** at the day's exchange rate ([open.er-api.com](https://open.er-api.com), with [currency-api](https://github.com/fawazahmed0/exchange-api) as backup). Picking a Steam game fills in its price, and upcoming Steam games without a price get one automatically as soon as Steam opens pre-purchase (checked every 12 hours, or with **Check Steam prices** on the dashboard). A price you typed is never overwritten; **Get Steam price** in the game form replaces it on purpose. The **Releasing soon** card lists every upcoming game with its price. **Fill prices from Steam** on the Backlog page fills in every Steam game that has no price yet, in one go; the Backlog table has a sortable **Price** column.
@@ -58,15 +58,15 @@ Open http://localhost:5173. The API runs on port 3001 (127.0.0.1 only), and Vite
 
 The database is created automatically at `apps/server/data/backlog.db`, and migrations run on startup.
 
-### Optional: hours to beat from IGDB
+### Optional: IGDB (hours to beat, and games that aren't on Steam)
 
-"Hours to beat" can fill itself in from [IGDB](https://www.igdb.com) (free, run by Twitch). It needs a free Twitch developer app:
+[IGDB](https://www.igdb.com) (free, run by Twitch) fills in "Hours to beat", and adds games Steam doesn't sell to the title search, with their cover art. It needs a free Twitch developer app:
 
 1. Go to https://dev.twitch.tv/console/apps, log in, and click **Register Your Application**. Use any name, OAuth Redirect URL `http://localhost`, Category **Application Integration**, Client Type **Confidential**.
 2. Open the app, copy the **Client ID**, click **New Secret** and copy the secret.
-3. Copy `apps/server/.env.example` to `apps/server/.env`, paste both values, and restart `pnpm dev`.
+3. Put both values in `apps/server/.env` as `TWITCH_CLIENT_ID=` and `TWITCH_CLIENT_SECRET=` (copy `apps/server/.env.example` if you have no `.env` yet), then restart the app or `pnpm dev`.
 
-Then picking a Steam suggestion fills in IGDB's "normal" time, and **Get from IGDB** under the field shows Rushed / Normal / 100% times to choose from. Without keys the app works the same, with a link to HowLongToBeat instead. `.env` is git-ignored.
+Then picking a Steam suggestion fills in IGDB's "normal" time, and **Get from IGDB** under the field shows Rushed / Normal / 100% times to choose from. The title search also lists IGDB games that Steam didn't return. Without keys the app works the same, with Steam results only and a link to HowLongToBeat instead. `.env` is git-ignored.
 
 ### Optional: import your Steam library
 
@@ -127,20 +127,21 @@ The server only listens on `127.0.0.1`, so other computers on your network can't
 
 ## API
 
-| Method               | Path                                          | Notes                                                        |
-| -------------------- | --------------------------------------------- | ------------------------------------------------------------ |
-| GET / POST           | `/api/games`                                  | List includes `playedHours`, `scheduledFrom` / `scheduledTo` |
-| GET / PATCH / DELETE | `/api/games/:id`                              | GET includes schedules                                       |
-| GET / POST           | `/api/schedules`                              | `?from=&to=&gameId=` (overlap filter)                        |
-| PATCH / DELETE       | `/api/schedules/:id`                          |                                                              |
-| GET                  | `/api/lookup/search?q=`                       | Live Steam search (proxied)                                  |
-| GET                  | `/api/lookup/steam/:appId`                    | Steam details: cover, genres (+ SteamSpy tags), release      |
-| GET                  | `/api/lookup/time-to-beat?steamAppId=&title=` | Hours to beat from IGDB (needs keys, see above)              |
-| GET                  | `/api/prices/rate?from=UAH&to=VND`            | Exchange rate (cached 6 h)                                   |
-| POST                 | `/api/prices/check?scope=upcoming\|all`       | Fill Steam prices for games that have none                   |
-| POST                 | `/api/steam/sync-owned`                       | Mark games in your Steam library as bought                   |
-| GET / POST           | `/api/backup/export`, `/import`               | JSON backup / restore (replaces all, incl. settings)         |
-| GET                  | `/api/backup/auto`                            | Automatic database copies, newest first                      |
-| GET / PATCH          | `/api/settings`                               | App settings (`settings: null` until first saved)            |
-| GET                  | `/api/steam/library`                          | Your owned Steam games (needs `STEAM_API_KEY`)               |
-| POST                 | `/api/steam/import`                           | Add picked Steam games to the backlog (skips duplicates)     |
+| Method               | Path                                          | Notes                                                          |
+| -------------------- | --------------------------------------------- | -------------------------------------------------------------- |
+| GET / POST           | `/api/games`                                  | List includes `playedHours`, `scheduledFrom` / `scheduledTo`   |
+| GET / PATCH / DELETE | `/api/games/:id`                              | GET includes schedules                                         |
+| GET / POST           | `/api/schedules`                              | `?from=&to=&gameId=` (overlap filter)                          |
+| PATCH / DELETE       | `/api/schedules/:id`                          |                                                                |
+| GET                  | `/api/lookup/search?q=`                       | Live Steam search (proxied)                                    |
+| GET                  | `/api/lookup/steam/:appId`                    | Steam details: cover, genres (+ SteamSpy tags), release        |
+| GET                  | `/api/lookup/time-to-beat?steamAppId=&title=` | Hours to beat from IGDB (needs keys, see above)                |
+| GET                  | `/api/lookup/igdb/:id`                        | A game's cover, genres and release date from IGDB (needs keys) |
+| GET                  | `/api/prices/rate?from=UAH&to=VND`            | Exchange rate (cached 6 h)                                     |
+| POST                 | `/api/prices/check?scope=upcoming\|all`       | Fill Steam prices for games that have none                     |
+| POST                 | `/api/steam/sync-owned`                       | Mark games in your Steam library as bought                     |
+| GET / POST           | `/api/backup/export`, `/import`               | JSON backup / restore (replaces all, incl. settings)           |
+| GET                  | `/api/backup/auto`                            | Automatic database copies, newest first                        |
+| GET / PATCH          | `/api/settings`                               | App settings (`settings: null` until first saved)              |
+| GET                  | `/api/steam/library`                          | Your owned Steam games (needs `STEAM_API_KEY`)                 |
+| POST                 | `/api/steam/import`                           | Add picked Steam games to the backlog (skips duplicates)       |

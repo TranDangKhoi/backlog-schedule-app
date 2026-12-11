@@ -112,3 +112,62 @@ export async function timeToBeat(steamAppId?: number, title?: string): Promise<T
     igdbUrl: game.url,
   }
 }
+
+// ---------- Search and details, for games Steam doesn't sell ----------
+
+type Image = { image_id: string }
+type IgdbGame = {
+  id: number
+  name: string
+  first_release_date?: number
+  cover?: Image
+  artworks?: Image[]
+  screenshots?: Image[]
+  external_games?: { url?: string }[]
+  genres?: { name: string }[]
+  themes?: { name: string }[]
+  version_parent?: number
+  parent_game?: number
+}
+
+/** IGDB image sizes: https://api-docs.igdb.com/#images */
+export const igdbImage = (img: Image, size: string) =>
+  `https://images.igdb.com/igdb/image/upload/t_${size}/${img.image_id}.jpg`
+
+/**
+ * A wide picture, like Steam's banners (the app shows covers in wide slots): key art first,
+ * then a screenshot. Portrait box art only when there's nothing else.
+ */
+export function wideImage(g: IgdbGame, size: 'screenshot_med' | 'screenshot_big') {
+  const wide = g.artworks?.[0] ?? g.screenshots?.[0]
+  if (wide) return igdbImage(wide, size)
+  return g.cover ? igdbImage(g.cover, size === 'screenshot_big' ? 'cover_big' : 'cover_small') : ''
+}
+
+/** The Steam app id, when IGDB links the game to its Steam store page. */
+export function steamIdOf(g: IgdbGame) {
+  for (const e of g.external_games ?? []) {
+    const m = e.url?.match(/store\.steampowered\.com\/app\/(\d+)/)
+    if (m) return Number(m[1])
+  }
+  return null
+}
+
+const IMAGES = 'cover.image_id, artworks.image_id, screenshots.image_id'
+
+/** Search by title. Leaves out editions and DLC (they point at a parent game). */
+export async function searchIgdb(q: string, limit = 15) {
+  const found = await igdb<IgdbGame[]>(
+    'games',
+    `search ${quote(q)}; fields name, first_release_date, ${IMAGES}, external_games.url, version_parent, parent_game; limit ${limit};`,
+  )
+  return found.filter((g) => !g.version_parent && !g.parent_game)
+}
+
+export async function igdbGame(id: number) {
+  const [game] = await igdb<IgdbGame[]>(
+    'games',
+    `fields name, first_release_date, ${IMAGES}, external_games.url, genres.name, themes.name; where id = ${id};`,
+  )
+  return game ?? null
+}

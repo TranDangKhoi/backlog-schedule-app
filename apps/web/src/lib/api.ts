@@ -18,6 +18,7 @@ import type {
   GapMoveWithGame,
   GameLookupDetails,
   GameSuggestion,
+  IgdbGameDetails,
   GameInput,
   GameUpdate,
   GameWithStats,
@@ -90,6 +91,7 @@ export const api = {
     search: (q: string, signal?: AbortSignal) =>
       request<GameSuggestion[]>(`/lookup/search${qs({ q })}`, { signal }),
     steam: (appId: number) => request<GameLookupDetails>(`/lookup/steam/${appId}`),
+    igdb: (id: number) => request<IgdbGameDetails>(`/lookup/igdb/${id}`),
     timeToBeat: (params: { steamAppId?: number; title?: string }) =>
       request<TimeToBeatLookup>(`/lookup/time-to-beat${qs(params)}`),
   },

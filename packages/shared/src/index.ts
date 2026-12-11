@@ -169,9 +169,34 @@ export type GameDetail = GameWithStats & {
   schedules: Schedule[]
 }
 
-// ---------- Game lookup (Steam) ----------
+// ---------- Game lookup (Steam, plus IGDB for games Steam doesn't sell) ----------
 
-export type GameSuggestion = { steamAppId: number; name: string; thumbnail: string }
+/**
+ * One search suggestion. `steam`: from the Steam store. `igdb`: from IGDB, for games Steam doesn't
+ * sell (Minecraft, Epic exclusives…). An IGDB game that IGDB knows is on Steam carries its
+ * `steamAppId` too, and is then treated like a Steam pick.
+ */
+export type GameSuggestion = {
+  source: 'steam' | 'igdb'
+  steamAppId: number | null
+  igdbId: number | null
+  name: string
+  thumbnail: string
+  /** Release year, when IGDB knows it (helps tell remakes and reboots apart). */
+  year: number | null
+}
+
+/** Details of an IGDB game, used when the game isn't on Steam. */
+export type IgdbGameDetails = {
+  igdbId: number
+  name: string
+  coverUrl: string
+  genre: string
+  /** YYYY-MM-DD, or null when IGDB has no release date. */
+  releaseDateIso: string | null
+  comingSoon: boolean
+  steamAppId: number | null
+}
 
 export type GameLookupDetails = {
   steamAppId: number

@@ -251,19 +251,48 @@ export function GameForm({
     }
   }
 
+  /** A picked suggestion: Steam games (also IGDB ones IGDB links to Steam) or IGDB-only ones. */
+  function applySuggestion(s: GameSuggestion) {
+    if (s.steamAppId) void applySteamGame(s.steamAppId, s.name, s.thumbnail)
+    else if (s.igdbId) void applyIgdbGame(s.igdbId, s.name, s.thumbnail)
+  }
+
+  /** Fill in details from a game IGDB knows but Steam doesn't sell. Every field stays editable. */
+  async function applyIgdbGame(igdbId: number, name: string, thumbnail: string) {
+    form.setFieldValue('title', name)
+    form.setFieldValue('steamAppId', null)
+    form.setFieldValue('coverUrl', thumbnail) // small image right away, replaced below
+    void fetchTimeToBeat(true)
+    try {
+      const details = await api.lookup.igdb(igdbId)
+      if (form.getFieldValue('coverUrl') === thumbnail)
+        form.setFieldValue('coverUrl', details.coverUrl)
+      if (!form.getFieldValue('genre')) form.setFieldValue('genre', details.genre)
+      if (details.releaseDateIso) form.setFieldValue('releaseDate', details.releaseDateIso)
+      if (details.comingSoon)
+        toast.info(`${details.name} isn't out yet`, {
+          description: details.releaseDateIso
+            ? "It can't be scheduled before its release date."
+            : "IGDB gives no exact day, so set the release date by hand when it's announced.",
+        })
+    } catch {
+      toast.error("Couldn't load full details from IGDB. You can fill them in by hand.")
+    }
+  }
+
   /** Fill in details from a picked Steam game. Every field stays editable afterwards. */
-  async function applySteamGame(s: GameSuggestion) {
-    form.setFieldValue('title', s.name)
-    form.setFieldValue('steamAppId', s.steamAppId)
-    form.setFieldValue('coverUrl', s.thumbnail) // small image right away, replaced below
+  async function applySteamGame(steamAppId: number, name: string, thumbnail: string) {
+    form.setFieldValue('title', name)
+    form.setFieldValue('steamAppId', steamAppId)
+    form.setFieldValue('coverUrl', thumbnail) // small image right away, replaced below
     const platforms = splitTags(form.getFieldValue('platform'))
     if (!platforms.some((p) => p.toLowerCase() === 'steam'))
       form.setFieldValue('platform', joinTags([...platforms, 'Steam']))
     void fetchTimeToBeat(true) // in parallel with the Steam details below
     try {
-      const details = await api.lookup.steam(s.steamAppId)
+      const details = await api.lookup.steam(steamAppId)
       // Don't clobber a cover URL the user already changed while we were fetching.
-      if (form.getFieldValue('coverUrl') === s.thumbnail)
+      if (form.getFieldValue('coverUrl') === thumbnail)
         form.setFieldValue('coverUrl', details.coverUrl)
       if (!form.getFieldValue('genre')) form.setFieldValue('genre', details.genre)
       if (details.releaseDateIso) form.setFieldValue('releaseDate', details.releaseDateIso)
@@ -322,7 +351,7 @@ export function GameForm({
               value={field.state.value}
               onBlur={field.handleBlur}
               onChange={field.handleChange}
-              onPick={(s) => void applySteamGame(s)}
+              onPick={applySuggestion}
               isInBacklog={(s) =>
                 !!findDuplicate(allGames, { steamAppId: s.steamAppId, title: s.name }, game?.id)
               }
