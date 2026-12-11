@@ -4,6 +4,7 @@ import { PriceTag } from '@/components/price-tag'
 import { GameTitleInput } from '@/components/game-title-input'
 import { GenreInput, PlatformInput } from '@/components/tag-input'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import {
   Dialog,
   DialogContent,
@@ -138,6 +139,7 @@ export function GameForm({
       price: game?.price ?? (null as number | null),
       priceCurrency: game?.priceCurrency ?? STORE_CURRENCY,
       salePercent: game?.salePercent ?? 0,
+      owned: game?.owned ?? false,
       notes: game?.notes ?? '',
     },
     onSubmit: async ({ value }) => {
@@ -265,6 +267,8 @@ export function GameForm({
         form.setFieldValue('coverUrl', details.coverUrl)
       if (!form.getFieldValue('genre')) form.setFieldValue('genre', details.genre)
       if (details.releaseDateIso) form.setFieldValue('releaseDate', details.releaseDateIso)
+      // In your Steam library = bought. (Never unticks: you may own it on another store.)
+      if (details.owned) form.setFieldValue('owned', true)
       // Only into an empty price: a price you typed stays.
       if (form.getFieldValue('price') == null) {
         if (details.price) applySteamPrice(details.price)
@@ -656,6 +660,21 @@ export function GameForm({
               </div>
             )}
           </form.Subscribe>
+          <form.Field name="owned">
+            {(field) => (
+              <label className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
+                <Checkbox
+                  checked={field.state.value}
+                  onCheckedChange={(v) => field.handleChange(v === true)}
+                />
+                I've bought this game
+                <span className="text-xs text-muted-foreground">
+                  Not bought = counted in "Still to buy". Games in your Steam library get ticked
+                  automatically.
+                </span>
+              </label>
+            )}
+          </form.Field>
         </div>
       </div>
 

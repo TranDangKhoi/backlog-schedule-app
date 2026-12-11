@@ -1,5 +1,6 @@
 import type { GameInput, GameUpdate, ScheduleInput, ScheduleUpdate } from '@backlog/shared'
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useCallback } from 'react'
 import { toast } from 'sonner'
 import { api, type RangeParams } from './api'
 
@@ -68,6 +69,22 @@ export function useUpdateGame() {
     onSuccess: () => invalidate(),
     onError,
   })
+}
+
+/** Quick "Mark as bought" / "Mark as not bought" (outside the edit form). */
+export function useSetOwned() {
+  const { mutate } = useUpdateGame()
+  return useCallback(
+    (game: { id: number; title: string }, owned: boolean) =>
+      mutate(
+        { id: game.id, data: { owned } },
+        {
+          onSuccess: () =>
+            toast.success(`${game.title} marked as ${owned ? 'bought' : 'not bought'}`),
+        },
+      ),
+    [mutate],
+  )
 }
 
 /** "Finished early": completed now, plans end today, upcoming plans removed. */

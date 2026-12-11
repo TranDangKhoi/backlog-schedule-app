@@ -26,6 +26,8 @@ export const games = sqliteTable('games', {
   priceCurrency: text('price_currency').notNull().default('UAH'),
   /** 0–100, applied to `price`. */
   salePercent: integer('sale_percent').notNull().default(0),
+  /** Bought (on any store). Steam library imports and games found in your Steam library are. */
+  owned: integer('owned', { mode: 'boolean' }).notNull().default(false),
   notes: text('notes').notNull().default(''),
   ...timestamps,
   updatedAt: text('updated_at')

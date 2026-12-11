@@ -41,6 +41,8 @@ const gamesRoute = createRoute({
   validateSearch: z.object({
     q: z.string().optional().catch(undefined),
     status: GameStatus.optional().catch(undefined),
+    /** Only games you haven't bought yet. */
+    toBuy: z.boolean().optional().catch(undefined),
   }),
   loader: () => {
     void queryClient.prefetchQuery(gameQueries.list())

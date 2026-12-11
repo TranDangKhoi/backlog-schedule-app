@@ -1,5 +1,6 @@
-import { DISPLAY_CURRENCY, salePrice } from '@backlog/shared'
-import { queryOptions, useQuery } from '@tanstack/react-query'
+import { DISPLAY_CURRENCY, salePrice, type GameStatus } from '@backlog/shared'
+import { queryOptions, useQueries, useQuery } from '@tanstack/react-query'
+import { useMemo } from 'react'
 import { api } from './api'
 
 /** Vietnamese number style for every currency: "1.799 ₴", "1.031.000 ₫". */
@@ -41,3 +42,61 @@ export type Priced = { price: number | null; priceCurrency: string; salePercent:
 
 /** What you'd pay: the price after the sale, or null if there's no price. */
 export const payPrice = (g: Priced) => (g.price == null ? null : salePrice(g.price, g.salePercent))
+
+/**
+ * Still to buy: not bought, and not a game you've finished with (completed or dropped).
+ * These add up to the "Still to buy" totals.
+ */
+export const isToBuy = (g: { owned: boolean; status: GameStatus }) =>
+  !g.owned && g.status !== 'completed' && g.status !== 'dropped'
+
+/**
+ * Converts amounts in any of `currencies` to DISPLAY_CURRENCY (VND). The converter returns null
+ * for a currency whose rate hasn't loaded (or can't be fetched).
+ */
+export function useDisplayConverter(currencies: string[]) {
+  const foreign = [...new Set(currencies)].filter((c) => c !== DISPLAY_CURRENCY).toSorted()
+  const results = useQueries({ queries: foreign.map((c) => rateQuery(c)) })
+  // Same rates → same function, so it can be a memo dependency (the Backlog table uses it).
+  const known = JSON.stringify(foreign.map((c, i) => [c, results[i]?.data?.rate ?? null]))
+  return useMemo(() => {
+    const rates = new Map<string, number>([[DISPLAY_CURRENCY, 1]])
+    for (const [c, rate] of JSON.parse(known) as [string, number | null][])
+      if (rate != null) rates.set(c, rate)
+    return (amount: number, currency: string) => {
+      const rate = rates.get(currency)
+      return rate == null ? null : amount * rate
+    }
+  }, [known])
+}
+
+/**
+ * What `games` cost together, after sales: per currency (usually just UAH) and all of it in
+ * VND (`converted`, null while a rate loads). Games without a price are counted in `unpriced`.
+ */
+export function usePriceTotal(games: Priced[]) {
+  const byCurrency = new Map<string, number>()
+  let priced = 0
+  for (const g of games) {
+    const pay = payPrice(g)
+    if (pay == null) continue
+    priced++
+    byCurrency.set(g.priceCurrency, (byCurrency.get(g.priceCurrency) ?? 0) + pay)
+  }
+  const currencies = [...byCurrency.keys()]
+  const convert = useDisplayConverter(currencies)
+  let converted: number | null = 0
+  for (const [c, amount] of byCurrency) {
+    const v = convert(amount, c)
+    converted = v == null || converted == null ? null : converted + v
+  }
+  return {
+    priced,
+    unpriced: games.length - priced,
+    /** "1.799 ₴", or "1.799 ₴ + 20 US$" for mixed currencies. Empty when nothing is priced. */
+    text: currencies.map((c) => formatMoney(byCurrency.get(c)!, c)).join(' + '),
+    /** In VND. Only worth showing when some of it was in another currency (`foreign`). */
+    converted,
+    foreign: currencies.some((c) => c !== DISPLAY_CURRENCY),
+  }
+}

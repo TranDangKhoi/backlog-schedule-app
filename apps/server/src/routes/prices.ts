@@ -7,7 +7,7 @@ import {
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { validate } from '../lib'
-import { exchangeRate, fillUpcomingPrices } from '../prices'
+import { exchangeRate, fillPrices } from '../prices'
 
 const Currency = z.string().regex(/^[A-Z]{3}$/, 'Use a 3-letter currency code')
 
@@ -28,5 +28,12 @@ export const pricesRoutes = new Hono()
     },
   )
 
-  /** Fill in Steam prices for upcoming games that have none yet (see ../prices.ts). */
-  .post('/check', async (c) => c.json<PriceCheckResult>(await fillUpcomingPrices()))
+  /**
+   * Fill in Steam prices for Steam games that have none yet (see ../prices.ts).
+   * ?scope=upcoming (default) or ?scope=all.
+   */
+  .post(
+    '/check',
+    validate('query', z.object({ scope: z.enum(['upcoming', 'all']).default('upcoming') })),
+    async (c) => c.json<PriceCheckResult>(await fillPrices(c.req.valid('query').scope)),
+  )

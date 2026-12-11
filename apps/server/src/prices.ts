@@ -1,17 +1,20 @@
 /**
- * Prices: Steam prices from your store region, exchange rates, and the automatic fill for
- * upcoming games.
+ * Prices: Steam prices from your store region, exchange rates, and filling in missing prices.
  *
- * Automatic fill: once soon after the server starts, then every 12 hours (and from the
- * dashboard's "Check Steam prices" button), every upcoming game that's linked to Steam and has
- * NO price yet gets Steam's price as soon as Steam publishes one (pre-purchase). A price that's
- * already there, typed by you or filled earlier, is never overwritten.
+ * Filling: games linked to Steam that have NO price get Steam's current price (and its sale, if
+ * one is running). A price that's already there, typed by you or filled earlier, is never
+ * overwritten.
+ * - Upcoming games: automatically, soon after the server starts and then every 12 hours, so a
+ *   pre-purchase price shows up once Steam publishes one. Also the dashboard's "Check Steam
+ *   prices" button.
+ * - Every game: the Backlog page's "Fill prices from Steam" button.
  */
 import {
   localToday,
   STORE_COUNTRY,
   type ExchangeRate,
   type PriceCheckResult,
+  type PriceFillScope,
   type SteamPrice,
 } from '@backlog/shared'
 import { and, eq, gt, isNotNull, isNull, notInArray } from 'drizzle-orm'
@@ -37,21 +40,45 @@ type PriceOnly = Record<
   { success: boolean; data?: { price_overview?: PriceOverview } | [] }
 >
 
-/** The game's price in your Steam store, or null if it has none (yet). Throws if Steam is down. */
-export async function steamPrice(appId: number): Promise<SteamPrice | null> {
-  const res = await steamStore<PriceOnly>(
-    `/appdetails?appids=${appId}&cc=${STORE_COUNTRY}&filters=price_overview`,
-  )
-  const data = res[appId]?.data
-  const p = data && !Array.isArray(data) ? data.price_overview : undefined
-  if (!p) return null
-  return {
-    currency: p.currency,
-    initial: p.initial / 100,
-    final: p.final / 100,
-    discountPercent: p.discount_percent,
+/**
+ * Steam asks for one game per request, except when only the price is wanted: then many fit in
+ * one. Kept modest so the URL stays short.
+ */
+const PRICES_PER_REQUEST = 50
+/** Pause between batches, to stay well under Steam's rate limit. */
+const PAUSE_MS = 1000
+
+const toSteamPrice = (p: PriceOverview): SteamPrice => ({
+  currency: p.currency,
+  initial: p.initial / 100,
+  final: p.final / 100,
+  discountPercent: p.discount_percent,
+})
+
+/**
+ * Prices in your Steam store for many games at once. A game missing from the result has no
+ * price there (free, not on sale yet, or not sold in your region). Throws if Steam is down.
+ */
+export async function steamPrices(appIds: number[]): Promise<Map<number, SteamPrice>> {
+  const prices = new Map<number, SteamPrice>()
+  const unique = [...new Set(appIds)]
+  for (let i = 0; i < unique.length; i += PRICES_PER_REQUEST) {
+    if (i > 0) await new Promise((r) => setTimeout(r, PAUSE_MS))
+    const batch = unique.slice(i, i + PRICES_PER_REQUEST)
+    const res = await steamStore<PriceOnly>(
+      `/appdetails?appids=${batch.join(',')}&cc=${STORE_COUNTRY}&filters=price_overview`,
+    )
+    for (const appId of batch) {
+      const data = res[appId]?.data
+      const p = data && !Array.isArray(data) ? data.price_overview : undefined
+      if (p) prices.set(appId, toSteamPrice(p))
+    }
   }
+  return prices
 }
+
+/** The game's price in your Steam store, or null if it has none (yet). Throws if Steam is down. */
+export const steamPrice = async (appId: number) => (await steamPrices([appId])).get(appId) ?? null
 
 // ---------- Exchange rates ----------
 
@@ -116,19 +143,22 @@ export async function exchangeRate(from: string, to: string): Promise<ExchangeRa
   throw new HTTPException(502, { message: 'Could not get the exchange rate right now' })
 }
 
-// ---------- Automatic fill for upcoming games ----------
+// ---------- Filling in missing prices ----------
 
 const CHECK_EVERY_MS = 12 * 60 * 60 * 1000
 const FIRST_CHECK_AFTER_MS = 30_000
-/** Pause between games, to stay well under Steam's rate limit. */
-const PAUSE_MS = 1500
 
-let running: Promise<PriceCheckResult> | null = null
+/** One run per scope at a time: a second click (or the timer) joins the one in progress. */
+const running = new Map<PriceFillScope, Promise<PriceCheckResult>>()
 
-/** Fill in Steam prices for upcoming games that don't have one. Never overwrites a price. */
-export function fillUpcomingPrices(): Promise<PriceCheckResult> {
-  // One run at a time: the button and the timer share it.
-  running ??= (async () => {
+/**
+ * Fill in Steam prices for Steam games that don't have one: upcoming ones only, or all of them.
+ * Never overwrites a price.
+ */
+export function fillPrices(scope: PriceFillScope): Promise<PriceCheckResult> {
+  const inProgress = running.get(scope)
+  if (inProgress) return inProgress
+  const run = (async () => {
     const candidates = await db
       .select({ id: games.id, steamAppId: games.steamAppId, title: games.title })
       .from(games)
@@ -136,14 +166,18 @@ export function fillUpcomingPrices(): Promise<PriceCheckResult> {
         and(
           isNotNull(games.steamAppId),
           isNull(games.price),
-          gt(games.releaseDate, localToday()),
-          notInArray(games.status, ['completed', 'dropped']),
+          ...(scope === 'upcoming'
+            ? [
+                gt(games.releaseDate, localToday()),
+                notInArray(games.status, ['completed', 'dropped']),
+              ]
+            : []),
         ),
       )
+    const prices = await steamPrices(candidates.map((g) => g.steamAppId!))
     let filled = 0
-    for (const [i, g] of candidates.entries()) {
-      if (i > 0) await new Promise((r) => setTimeout(r, PAUSE_MS))
-      const price = await steamPrice(g.steamAppId!).catch(() => null)
+    for (const g of candidates) {
+      const price = prices.get(g.steamAppId!)
       if (!price) continue
       // `price IS NULL` again: you may have typed one in while this was running.
       const updated = await db
@@ -156,20 +190,19 @@ export function fillUpcomingPrices(): Promise<PriceCheckResult> {
         })
         .where(and(eq(games.id, g.id), isNull(games.price)))
         .returning({ id: games.id })
-      if (updated.length) {
-        filled++
-        console.log(`Price filled from Steam: ${g.title} (${price.initial} ${price.currency})`)
-      }
+      if (updated.length) filled++
     }
-    return { checked: candidates.length, filled }
-  })().finally(() => {
-    running = null
-  })
-  return running
+    if (filled)
+      console.log(`Prices filled from Steam (${scope}): ${filled} of ${candidates.length}`)
+    const noPrice = candidates.filter((g) => !prices.has(g.steamAppId!)).length
+    return { checked: candidates.length, filled, noPrice }
+  })().finally(() => running.delete(scope))
+  running.set(scope, run)
+  return run
 }
 
 const checkInBackground = () =>
-  void fillUpcomingPrices().catch((err) => console.error('Price check failed:', err))
+  void fillPrices('upcoming').catch((err) => console.error('Price check failed:', err))
 
 /** First check shortly after start (not during it), then every 12 hours. */
 export function startPriceWatch() {

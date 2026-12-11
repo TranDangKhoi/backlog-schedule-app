@@ -14,11 +14,12 @@ import { lookupRoutes } from './routes/lookup'
 import { pricesRoutes } from './routes/prices'
 import { schedulesRoutes } from './routes/schedules'
 import { settingsRoutes } from './routes/settings'
-import { steamRoutes } from './routes/steam'
+import { startOwnedWatch, steamRoutes } from './routes/steam'
 
 await initDb()
 startAutoBackups()
 startPriceWatch()
+startOwnedWatch()
 
 const app = new Hono()
 

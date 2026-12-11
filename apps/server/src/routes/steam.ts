@@ -1,15 +1,17 @@
 import {
   SteamImportInput,
   titleKey,
+  type OwnedSyncResult,
   type SteamImportResult,
   type SteamLibrary,
   type SteamOwnedGame,
 } from '@backlog/shared'
 
+import { and, eq, inArray } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import { db, schema } from '../db'
-import { validate } from '../lib'
+import { now, validate } from '../lib'
 import { duplicateCheckList } from './games'
 import { currentSettings } from './settings'
 
@@ -76,6 +78,83 @@ type OwnedGames = {
 
 const { games } = schema
 
+type OwnedGame = NonNullable<OwnedGames['response']['games']>[number]
+type OwnedLibrary =
+  | { status: 'not-configured' | 'no-profile' }
+  | { status: 'ok'; steamId64: string; games: OwnedGame[] }
+
+/** Remembered for a few minutes, so picking games in the form doesn't ask Steam every time. */
+const OWNED_TTL_MS = 5 * 60_000
+let ownedCache: { profile: string; at: number; steamId64: string; games: OwnedGame[] } | null = null
+
+/** Your Steam library. `fresh` skips the short cache. Throws if Steam fails. */
+async function ownedLibrary(fresh: boolean): Promise<OwnedLibrary> {
+  if (!apiKey()) return { status: 'not-configured' }
+  const { steamId: profile } = await currentSettings()
+  if (!profile) return { status: 'no-profile' }
+  const c = ownedCache
+  if (!fresh && c && c.profile === profile && Date.now() - c.at < OWNED_TTL_MS)
+    return { status: 'ok', steamId64: c.steamId64, games: c.games }
+
+  const steamId64 = await resolveSteamId(profile)
+  const data = await steamApi<OwnedGames>('/IPlayerService/GetOwnedGames/v1/', {
+    steamid: steamId64,
+    include_appinfo: '1',
+    include_played_free_games: '1',
+  })
+  // A private profile (or private "Game details") answers with an empty response.
+  if (!data.response.games)
+    throw new HTTPException(403, {
+      message:
+        'Steam returned no games. Set your profile\'s "Game details" to Public in Steam\'s privacy settings.',
+    })
+  ownedCache = { profile, at: Date.now(), steamId64, games: data.response.games }
+  return { status: 'ok', steamId64, games: data.response.games }
+}
+
+/** Is this game in your Steam library? null = can't tell (not set up, or Steam failed). */
+export async function ownsOnSteam(appId: number): Promise<boolean | null> {
+  try {
+    const library = await ownedLibrary(false)
+    return library.status === 'ok' ? library.games.some((g) => g.appid === appId) : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Mark games that are in your Steam library as bought. It only ever marks: a game you bought
+ * somewhere else stays bought.
+ */
+export async function syncOwnedFromSteam(): Promise<OwnedSyncResult> {
+  const library = await ownedLibrary(true)
+  if (library.status !== 'ok') return library
+  const appIds = library.games.map((g) => g.appid)
+  let marked = 0
+  // In chunks: SQLite limits how many values one statement can carry.
+  for (let i = 0; i < appIds.length; i += 500) {
+    const rows = await db
+      .update(games)
+      .set({ owned: true, updatedAt: now() })
+      .where(and(eq(games.owned, false), inArray(games.steamAppId, appIds.slice(i, i + 500))))
+      .returning({ id: games.id })
+    marked += rows.length
+  }
+  if (marked) console.log(`Marked ${marked} games as bought (found in your Steam library)`)
+  return { status: 'ok', marked }
+}
+
+const syncInBackground = () =>
+  void syncOwnedFromSteam().catch((err: Error) =>
+    console.error('Steam library check failed:', err.message),
+  )
+
+/** Shortly after the server starts, then every 12 hours: buy a game on Steam, it's marked. */
+export function startOwnedWatch() {
+  setTimeout(syncInBackground, 45_000).unref()
+  setInterval(syncInBackground, 12 * 60 * 60 * 1000).unref()
+}
+
 /**
  * The backlog's Steam apps and title keys, for fast duplicate checks over a whole library
  * (the same rule as `findDuplicate`, without re-normalizing every title for every game).
@@ -96,27 +175,11 @@ async function backlogIndex() {
 export const steamRoutes = new Hono()
   /** Every game on your Steam account, marked if it's already in your backlog. */
   .get('/library', async (c) => {
-    if (!apiKey()) return c.json<SteamLibrary>({ status: 'not-configured' })
-    const { steamId } = await currentSettings()
-    if (!steamId) return c.json<SteamLibrary>({ status: 'no-profile' })
+    const [library, backlog] = await Promise.all([ownedLibrary(true), backlogIndex()])
+    if (library.status !== 'ok') return c.json<SteamLibrary>(library)
+    const { steamId64 } = library
 
-    const steamId64 = await resolveSteamId(steamId)
-    const [data, backlog] = await Promise.all([
-      steamApi<OwnedGames>('/IPlayerService/GetOwnedGames/v1/', {
-        steamid: steamId64,
-        include_appinfo: '1',
-        include_played_free_games: '1',
-      }),
-      backlogIndex(),
-    ])
-    // A private profile (or private "Game details") answers with an empty response.
-    if (!data.response.games)
-      throw new HTTPException(403, {
-        message:
-          'Steam returned no games. Set your profile\'s "Game details" to Public in Steam\'s privacy settings.',
-      })
-
-    const owned: SteamOwnedGame[] = data.response.games
+    const owned: SteamOwnedGame[] = library.games
       .filter((g) => g.name)
       .map((g) => ({
         steamAppId: g.appid,
@@ -153,6 +216,7 @@ export const steamRoutes = new Hono()
             platform: 'Steam',
             steamAppId: g.steamAppId,
             coverUrl: steamCoverUrl(g.steamAppId),
+            owned: true, // it's from your library
           })),
         )
       }
@@ -162,3 +226,6 @@ export const steamRoutes = new Hono()
       skipped: picked.length - fresh.length,
     })
   })
+
+  /** Mark games that are in your Steam library as bought (see syncOwnedFromSteam). */
+  .post('/sync-owned', async (c) => c.json<OwnedSyncResult>(await syncOwnedFromSteam()))

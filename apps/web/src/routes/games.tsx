@@ -1,7 +1,7 @@
 import { PageHeader } from '@/components/app-layout'
 import {
   GameCover,
-  isUnreleased,
+  NotBoughtBadge,
   PriorityLabel,
   ReleaseBadge,
   StatusBadge,
@@ -41,14 +41,17 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Toggle } from '@/components/ui/toggle'
 import { useDialog } from '@/hooks/use-dialog'
 import { useDocumentTitle } from '@/hooks/use-document-title'
 import { PRIORITY_META, STATUS_META } from '@/lib/game-meta'
-import { gameQueries, useDeleteGame, useFinishGame } from '@/lib/queries'
+import { api } from '@/lib/api'
+import { formatConverted, isToBuy, payPrice, useDisplayConverter, usePriceTotal } from '@/lib/money'
+import { gameQueries, useDeleteGame, useFinishGame, useSetOwned } from '@/lib/queries'
 import { formatDay, formatHours, progressPercent, shiftIso, todayIso } from '@/lib/schedule'
 import { cn } from '@/lib/utils'
-import { GAME_STATUSES, type Game, type GameWithStats } from '@backlog/shared'
-import { useQuery } from '@tanstack/react-query'
+import { DISPLAY_CURRENCY, GAME_STATUSES, type Game, type GameWithStats } from '@backlog/shared'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { getRouteApi, Link, useNavigate } from '@tanstack/react-router'
 import {
   createColumnHelper,
@@ -68,11 +71,14 @@ import {
   MoreHorizontalIcon,
   PencilIcon,
   PlusIcon,
+  RefreshCwIcon,
   SearchIcon,
+  ShoppingCartIcon,
   Trash2Icon,
   TrophyIcon,
 } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { toast } from 'sonner'
 
 const route = getRouteApi('/games')
 
@@ -86,10 +92,35 @@ const NO_GAMES: GameWithStats[] = []
 
 export function GamesPage() {
   useDocumentTitle('Backlog')
-  const { q = '', status } = route.useSearch()
+  const { q = '', status, toBuy } = route.useSearch()
   const navigate = useNavigate({ from: '/games' })
-  const { data: games = NO_GAMES, isPending } = useQuery(gameQueries.list())
+  const { data: allGames = NO_GAMES, isPending } = useQuery(gameQueries.list())
+  // "Not bought" filter: applied before the table, so the tab counts follow it too.
+  const games = useMemo(() => (toBuy ? allGames.filter(isToBuy) : allGames), [allGames, toBuy])
   const deleteGame = useDeleteGame()
+  const setOwned = useSetOwned()
+  // Prices sort by what you'd pay in VND, so different currencies compare fairly.
+  const toDisplay = useDisplayConverter(allGames.map((g) => g.priceCurrency))
+  const toBuyGames = allGames.filter(isToBuy)
+  const toBuyTotal = usePriceTotal(toBuyGames)
+
+  const qc = useQueryClient()
+  const missingPrices = allGames.filter((g) => g.steamAppId && g.price == null).length
+  const fillPrices = useMutation({
+    mutationFn: () => api.prices.check('all'),
+    onSuccess: ({ filled, noPrice }) => {
+      const description = noPrice
+        ? `${noPrice} game${noPrice === 1 ? ' has' : 's have'} no price on Steam (free, not out yet, or not sold in your region). Type those in yourself if you like.`
+        : undefined
+      if (filled)
+        toast.success(`Filled in ${filled} price${filled === 1 ? '' : 's'} from Steam`, {
+          description,
+        })
+      else toast.info('No new prices on Steam', { description })
+      return qc.invalidateQueries()
+    },
+    onError: (e) => toast.error(e.message),
+  })
 
   const dialog = useDialog<Action>()
   const setAction = dialog.show
@@ -116,7 +147,6 @@ export function GamesPage() {
                   {g.title}
                 </Link>
                 <ReleaseBadge releaseDate={g.releaseDate} className="shrink-0" />
-                {isUnreleased(g.releaseDate) && <PriceTag game={g} className="shrink-0 text-xs" />}
               </div>
               <p className="truncate text-xs text-muted-foreground">
                 {[g.platform, g.genre].filter(Boolean).join(' · ') || '—'}
@@ -151,6 +181,29 @@ export function GamesPage() {
           )
         },
       }),
+      // What you'd pay (after the sale), and whether you still have to buy it.
+      col.accessor(
+        (g) => {
+          const pay = payPrice(g)
+          return pay == null ? undefined : (toDisplay(pay, g.priceCurrency) ?? pay)
+        },
+        {
+          id: 'price',
+          header: 'Price',
+          sortUndefined: 'last',
+          cell: ({ row: { original: g } }) => (
+            // w-max: the cell grows to fit the badge instead of spilling into the next column.
+            <div className="grid w-max justify-items-start gap-1">
+              {g.price != null && <PriceTag game={g} className="max-w-44 text-sm" />}
+              {isToBuy(g) ? (
+                <NotBoughtBadge />
+              ) : (
+                g.price == null && <span className="text-sm text-muted-foreground">—</span>
+              )}
+            </div>
+          ),
+        },
+      ),
       // From/To span all of a game's schedules, so you can see when each plan ends
       // and pick the next start date. Unscheduled games sort last.
       col.accessor((g) => g.scheduledFrom ?? undefined, {
@@ -210,6 +263,9 @@ export function GamesPage() {
                   <TrophyIcon /> Finished early
                 </DropdownMenuItem>
               )}
+              <DropdownMenuItem onSelect={() => setOwned(g, !g.owned)}>
+                <ShoppingCartIcon /> {g.owned ? 'Mark as not bought' : 'Mark as bought'}
+              </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => setAction({ kind: 'edit', game: g })}>
                 <PencilIcon /> Edit
               </DropdownMenuItem>
@@ -225,7 +281,7 @@ export function GamesPage() {
         ),
       }),
     ],
-    [setAction, finishGame],
+    [setAction, finishGame, setOwned, toDisplay],
   )
 
   // Memoized for the same reason as NO_GAMES: a fresh array each render re-triggers filtering.
@@ -257,7 +313,7 @@ export function GamesPage() {
 
   // The day after your last plan ends (or today if nothing is scheduled ahead):
   // a good "From" date for the next game you schedule.
-  const lastPlannedDay = games.reduce<string | null>(
+  const lastPlannedDay = allGames.reduce<string | null>(
     (max, g) => (g.scheduledTo && (!max || g.scheduledTo > max) ? g.scheduledTo : max),
     null,
   )
@@ -267,7 +323,18 @@ export function GamesPage() {
 
   return (
     <>
-      <PageHeader title="Backlog" description={isPending ? 'Loading…' : `${games.length} games`}>
+      <PageHeader title="Backlog" description={isPending ? 'Loading…' : `${allGames.length} games`}>
+        {missingPrices > 0 && (
+          <Button
+            variant="outline"
+            disabled={fillPrices.isPending}
+            onClick={() => fillPrices.mutate()}
+            title={`${missingPrices} Steam game${missingPrices === 1 ? ' has' : 's have'} no price yet. Prices you typed are never changed.`}
+          >
+            <RefreshCwIcon className={fillPrices.isPending ? 'animate-spin' : undefined} />
+            {fillPrices.isPending ? 'Filling prices…' : 'Fill prices from Steam'}
+          </Button>
+        )}
         <Button variant="outline" onClick={() => setSteamImportOpen(true)}>
           <DownloadIcon /> Import from Steam
         </Button>
@@ -294,6 +361,49 @@ export function GamesPage() {
             <span>Nothing scheduled ahead. You can start a new game today.</span>
           )}
           <CloseGapsButton />
+        </div>
+      )}
+
+      {!isPending && (
+        <div className="mb-3 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+          <ShoppingCartIcon className="size-4" />
+          {toBuyGames.length ? (
+            <span>
+              Still to buy:{' '}
+              <span className="font-medium text-foreground">
+                {toBuyGames.length} game{toBuyGames.length === 1 ? '' : 's'}
+              </span>
+              {toBuyTotal.priced > 0 && (
+                <>
+                  {' · '}
+                  <span className="font-medium text-foreground tabular-nums">
+                    {toBuyTotal.text}
+                  </span>
+                  {toBuyTotal.foreign && toBuyTotal.converted != null && (
+                    <span className="tabular-nums">
+                      {' '}
+                      ≈ {formatConverted(toBuyTotal.converted, DISPLAY_CURRENCY)}
+                    </span>
+                  )}
+                </>
+              )}
+              {toBuyTotal.unpriced > 0 && ` (${toBuyTotal.unpriced} without a price)`}
+            </span>
+          ) : (
+            <span>You've bought every game on your list.</span>
+          )}
+          {(toBuyGames.length > 0 || toBuy) && (
+            <Toggle
+              size="sm"
+              variant="outline"
+              pressed={!!toBuy}
+              onPressedChange={(on) =>
+                navigate({ search: (s) => ({ ...s, toBuy: on || undefined }) })
+              }
+            >
+              {toBuy ? 'Showing only these' : 'Show only these'}
+            </Toggle>
+          )}
         </div>
       )}
 
@@ -378,7 +488,7 @@ export function GamesPage() {
                   colSpan={columns.length}
                   className="h-32 text-center text-muted-foreground"
                 >
-                  {games.length ? 'No games match your filters.' : 'No games yet. Add one!'}
+                  {allGames.length ? 'No games match your filters.' : 'No games yet. Add one!'}
                 </TableCell>
               </TableRow>
             )}

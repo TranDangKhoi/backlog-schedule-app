@@ -36,5 +36,11 @@ export type ExchangeRate = {
   source: string
 }
 
-/** Result of "Check Steam prices": upcoming Steam games without a price that got one. */
-export type PriceCheckResult = { checked: number; filled: number }
+/** Which games "Fill prices from Steam" looks at: only upcoming ones, or every game. */
+export type PriceFillScope = 'upcoming' | 'all'
+
+/**
+ * Result of filling prices from Steam: Steam games without a price that were checked, how many
+ * got one, and how many Steam has no price for (free, not out yet, or not sold in your region).
+ */
+export type PriceCheckResult = { checked: number; filled: number; noPrice: number }

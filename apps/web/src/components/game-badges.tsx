@@ -4,7 +4,7 @@ import { formatDay, todayIso } from '@/lib/schedule'
 import { cn } from '@/lib/utils'
 import type { GameStatus, Priority } from '@backlog/shared'
 import { differenceInCalendarDays, parseISO } from 'date-fns'
-import { CalendarClockIcon, Gamepad2Icon } from 'lucide-react'
+import { CalendarClockIcon, Gamepad2Icon, ShoppingCartIcon } from 'lucide-react'
 import { useState } from 'react'
 
 export function StatusBadge({ status }: { status: GameStatus }) {
@@ -81,6 +81,20 @@ export function ReleaseBadge({
     >
       <CalendarClockIcon className="size-3" />
       {formatDay(releaseDate, 'MMM d, yyyy')}
+    </Badge>
+  )
+}
+
+/** On games you haven't bought yet (see isToBuy in lib/money.ts). */
+export function NotBoughtBadge({ className }: { className?: string }) {
+  return (
+    <Badge
+      variant="outline"
+      className={cn('gap-1 border-amber-500/50 text-amber-700 dark:text-amber-300', className)}
+      title="You haven't bought this game yet"
+    >
+      <ShoppingCartIcon className="size-3" />
+      Not bought
     </Badge>
   )
 }

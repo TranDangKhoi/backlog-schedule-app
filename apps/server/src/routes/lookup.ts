@@ -11,6 +11,7 @@ import { z } from 'zod'
 import { igdbConfigured, timeToBeat } from '../igdb'
 import { IdParam, validate } from '../lib'
 import { steamPrice } from '../prices'
+import { ownsOnSteam } from './steam'
 import { steamStore as steam } from '../steam-store'
 
 /** Game lookup via Steam's public store API (see ../steam-store.ts). */
@@ -124,11 +125,12 @@ export const lookupRoutes = new Hono()
 
   .get('/steam/:id', validate('param', IdParam), async (c) => {
     const { id } = c.req.valid('param')
-    const [data, tags, price] = await Promise.all([
+    const [data, tags, price, owned] = await Promise.all([
       steam<SteamDetails>(`/appdetails?appids=${id}&l=english&cc=US`),
       steamSpyTags(id),
       // From your own store region (prices differ per country). Optional: details still load.
       steamPrice(id).catch(() => null),
+      ownsOnSteam(id),
     ])
     const app = data[id]
     if (!app?.success || !app.data)
@@ -148,6 +150,7 @@ export const lookupRoutes = new Hono()
       comingSoon: app.data.release_date?.coming_soon ?? false,
       price,
       isFree: app.data.is_free ?? false,
+      owned,
     }
     return c.json(details)
   })

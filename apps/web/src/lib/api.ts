@@ -1,7 +1,9 @@
 import type {
   AutoBackupList,
   ExchangeRate,
+  OwnedSyncResult,
   PriceCheckResult,
+  PriceFillScope,
   Settings,
   SettingsResponse,
   SettingsUpdate,
@@ -93,8 +95,9 @@ export const api = {
   },
   prices: {
     rate: (from: string, to: string) => request<ExchangeRate>(`/prices/rate${qs({ from, to })}`),
-    /** Fill in Steam prices for upcoming games that have none yet. */
-    check: () => request<PriceCheckResult>('/prices/check', { method: 'POST' }),
+    /** Fill in Steam prices for Steam games that have none yet: upcoming ones, or all. */
+    check: (scope: PriceFillScope = 'upcoming') =>
+      request<PriceCheckResult>(`/prices/check${qs({ scope })}`, { method: 'POST' }),
   },
   settings: {
     get: () => request<SettingsResponse>('/settings'),
@@ -105,6 +108,8 @@ export const api = {
     library: () => request<SteamLibrary>('/steam/library'),
     import: (data: SteamImportInput) =>
       request<SteamImportResult>('/steam/import', { method: 'POST', json: data }),
+    /** Mark games that are in your Steam library as bought. */
+    syncOwned: () => request<OwnedSyncResult>('/steam/sync-owned', { method: 'POST' }),
   },
   backup: {
     auto: () => request<AutoBackupList>('/backup/auto'),

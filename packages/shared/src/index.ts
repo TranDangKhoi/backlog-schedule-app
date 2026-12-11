@@ -72,6 +72,8 @@ const gameFields = z.object({
     .int('Whole percent only')
     .min(0, "Sale can't be negative")
     .max(100, "Sale can't be more than 100%"),
+  /** You've bought it (on any store). Not-bought games add up to the "Still to buy" total. */
+  owned: z.boolean(),
   notes: z.string().max(5000),
 })
 
@@ -88,6 +90,7 @@ export const GameInput = gameFields.extend({
   price: f.price.default(null),
   priceCurrency: f.priceCurrency.default(STORE_CURRENCY),
   salePercent: f.salePercent.default(0),
+  owned: f.owned.default(false),
   notes: f.notes.default(''),
 })
 export type GameInput = z.input<typeof GameInput>
@@ -183,6 +186,8 @@ export type GameLookupDetails = {
   /** Price in your Steam store (STORE_COUNTRY). null = not on sale there yet (no pre-purchase). */
   price: SteamPrice | null
   isFree: boolean
+  /** In your Steam library? null = can't tell (Steam library not set up, or Steam didn't answer). */
+  owned: boolean | null
 }
 
 /** Time to beat from IGDB, in hours (rounded to 0.5). null = IGDB has no number for that style. */
@@ -269,6 +274,12 @@ export const SteamImportInput = z.object({
 })
 export type SteamImportInput = z.infer<typeof SteamImportInput>
 export type SteamImportResult = { added: number; skipped: number }
+
+/** Result of "mark games I own on Steam as bought". */
+export type OwnedSyncResult =
+  | { status: 'not-configured' } // no STEAM_API_KEY in apps/server/.env
+  | { status: 'no-profile' } // no Steam profile in settings yet
+  | { status: 'ok'; marked: number }
 
 // ---------- Query params ----------
 

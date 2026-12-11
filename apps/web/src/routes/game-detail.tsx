@@ -1,6 +1,12 @@
 import { PageHeader } from '@/components/app-layout'
 import { ConfirmDialog } from '@/components/confirm-dialog'
-import { GameCover, isUnreleased, PriorityLabel, releaseCountdown } from '@/components/game-badges'
+import {
+  GameCover,
+  isUnreleased,
+  NotBoughtBadge,
+  PriorityLabel,
+  releaseCountdown,
+} from '@/components/game-badges'
 import { GameFormDialog } from '@/components/game-form-dialog'
 import { PriceTag } from '@/components/price-tag'
 import { ScheduleFormDialog } from '@/components/schedule-form-dialog'
@@ -31,8 +37,10 @@ import {
   useDeleteGame,
   useDeleteSchedule,
   useFinishGame,
+  useSetOwned,
   useUpdateGame,
 } from '@/lib/queries'
+import { isToBuy } from '@/lib/money'
 import {
   WEEKDAY_LABELS,
   formatDay,
@@ -53,6 +61,7 @@ import {
   CalendarClockIcon,
   CalendarDaysIcon,
   CalendarPlusIcon,
+  CheckIcon,
   ExternalLinkIcon,
   PencilIcon,
   PlusIcon,
@@ -71,6 +80,7 @@ export function GameDetailPage() {
   const deleteGame = useDeleteGame()
   const finishGame = useFinishGame()
   const deleteSchedule = useDeleteSchedule()
+  const setOwned = useSetOwned()
 
   const editDialog = useDialog()
   const scheduleDialog = useDialog<Schedule | undefined>()
@@ -194,6 +204,29 @@ export function GameDetailPage() {
                 <TagIcon className="size-3.5" />
                 <PriceTag game={game} className="text-foreground" />
               </span>
+            )}
+            {isToBuy(game) ? (
+              <span className="inline-flex items-center gap-1.5">
+                <NotBoughtBadge />
+                <Button variant="outline" size="xs" onClick={() => setOwned(game, true)}>
+                  Mark as bought
+                </Button>
+              </span>
+            ) : (
+              game.owned && (
+                <span className="inline-flex items-center gap-1.5 text-sm">
+                  <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
+                    <CheckIcon className="size-3.5" /> Bought
+                  </span>
+                  <button
+                    type="button"
+                    className="text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                    onClick={() => setOwned(game, false)}
+                  >
+                    Mark as not bought
+                  </button>
+                </span>
+              )
             )}
             {game.steamAppId && (
               <a

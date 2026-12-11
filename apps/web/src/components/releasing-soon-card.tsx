@@ -1,9 +1,9 @@
 import { DISPLAY_CURRENCY, type GameWithStats } from '@backlog/shared'
-import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { CalendarClockIcon, RefreshCwIcon } from 'lucide-react'
+import { CalendarClockIcon, CheckIcon, RefreshCwIcon } from 'lucide-react'
 import { toast } from 'sonner'
-import { GameCover, releaseCountdown } from '@/components/game-badges'
+import { GameCover, NotBoughtBadge, releaseCountdown } from '@/components/game-badges'
 import { PriceTag } from '@/components/price-tag'
 import { Button } from '@/components/ui/button'
 import {
@@ -16,12 +16,12 @@ import {
   CardTitle,
 } from '@/components/ui/card'
 import { api } from '@/lib/api'
-import { formatConverted, formatMoney, payPrice, rateQuery } from '@/lib/money'
+import { formatConverted, isToBuy, usePriceTotal } from '@/lib/money'
 import { formatDay } from '@/lib/schedule'
 
 /**
- * Upcoming games (release date in the future), next release first, each with its price,
- * plus what they'd cost all together.
+ * Upcoming games (release date in the future), next release first, each with its price and
+ * whether you've pre-purchased it, plus what the ones still to buy cost together.
  */
 export function ReleasingSoonCard({ games, today }: { games: GameWithStats[]; today: string }) {
   const upcoming = games
@@ -34,21 +34,8 @@ export function ReleasingSoonCard({ games, today }: { games: GameWithStats[]; to
     )
     .toSorted((a, b) => a.releaseDate!.localeCompare(b.releaseDate!))
 
-  // Totals per currency (usually just UAH), then all of it in VND.
-  const totals = new Map<string, number>()
-  for (const g of upcoming) {
-    const pay = payPrice(g)
-    if (pay != null) totals.set(g.priceCurrency, (totals.get(g.priceCurrency) ?? 0) + pay)
-  }
-  const currencies = [...totals.keys()]
-  const rates = useQueries({ queries: currencies.map((c) => rateQuery(c)) })
-  const totalConverted = currencies.every((c, i) => c === DISPLAY_CURRENCY || rates[i]?.data)
-    ? currencies.reduce(
-        (sum, c, i) => sum + totals.get(c)! * (c === DISPLAY_CURRENCY ? 1 : rates[i]!.data!.rate),
-        0,
-      )
-    : null
-  const priced = upcoming.filter((g) => g.price != null).length
+  const toBuy = upcoming.filter(isToBuy)
+  const total = usePriceTotal(toBuy)
   const canCheck = upcoming.some((g) => g.steamAppId && g.price == null)
 
   const qc = useQueryClient()
@@ -108,32 +95,38 @@ export function ReleasingSoonCard({ games, today }: { games: GameWithStats[]; to
                 {formatDay(g.releaseDate!, 'EEE, MMM d, yyyy')} ·{' '}
                 {releaseCountdown(g.releaseDate!, today)}
               </p>
-              {g.price != null ? (
-                <PriceTag game={g} className="text-xs" />
-              ) : (
-                <p className="text-xs text-muted-foreground italic">No price yet</p>
-              )}
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                {g.price != null ? (
+                  <PriceTag game={g} className="text-xs" />
+                ) : (
+                  <span className="text-xs text-muted-foreground italic">No price yet</span>
+                )}
+                {isToBuy(g) ? (
+                  <NotBoughtBadge />
+                ) : (
+                  <span className="inline-flex items-center gap-0.5 text-xs text-emerald-700 dark:text-emerald-400">
+                    <CheckIcon className="size-3" /> Pre-purchased
+                  </span>
+                )}
+              </div>
             </div>
           </div>
         ))}
       </CardContent>
-      {priced > 0 && (
+      {total.priced > 0 && (
         <CardFooter className="flex-wrap gap-x-2 border-t text-sm">
           <span className="text-muted-foreground">
-            Total for {priced} game{priced === 1 ? '' : 's'}:
+            Still to buy, {total.priced} game{total.priced === 1 ? '' : 's'}:
           </span>
-          <span className="font-semibold tabular-nums">
-            {currencies.map((c) => formatMoney(totals.get(c)!, c)).join(' + ')}
-          </span>
-          {totalConverted != null &&
-            !(currencies.length === 1 && currencies[0] === DISPLAY_CURRENCY) && (
-              <span className="text-muted-foreground tabular-nums">
-                ≈ {formatConverted(totalConverted, DISPLAY_CURRENCY)}
-              </span>
-            )}
-          {priced < upcoming.length && (
+          <span className="font-semibold tabular-nums">{total.text}</span>
+          {total.foreign && total.converted != null && (
+            <span className="text-muted-foreground tabular-nums">
+              ≈ {formatConverted(total.converted, DISPLAY_CURRENCY)}
+            </span>
+          )}
+          {total.unpriced > 0 && (
             <span className="text-xs text-muted-foreground">
-              ({upcoming.length - priced} without a price)
+              (+{total.unpriced} without a price)
             </span>
           )}
         </CardFooter>

@@ -18,6 +18,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { useDialog } from '@/hooks/use-dialog'
 import { useDocumentTitle } from '@/hooks/use-document-title'
 import { gameColor } from '@/lib/game-meta'
+import { formatConverted, formatMoney, isToBuy, usePriceTotal } from '@/lib/money'
 import { gameQueries, scheduleQueries } from '@/lib/queries'
 import {
   dailyLoad,
@@ -32,11 +33,11 @@ import {
 } from '@/lib/schedule'
 import { cn } from '@/lib/utils'
 import { useSettings } from '@/store/settings'
-import type { GameWithStats, ScheduleWithGame } from '@backlog/shared'
+import { DISPLAY_CURRENCY, type GameWithStats, type ScheduleWithGame } from '@backlog/shared'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { differenceInCalendarDays, parseISO } from 'date-fns'
-import { CalendarPlusIcon, CheckIcon, PlusIcon } from 'lucide-react'
+import { CalendarPlusIcon, CheckIcon, PlusIcon, ShoppingCartIcon } from 'lucide-react'
 
 export function DashboardPage() {
   useDocumentTitle('Dashboard')
@@ -103,7 +104,7 @@ export function DashboardPage() {
         </Button>
       </PageHeader>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
         <Stat label="Playing" value={count('playing')} to="/games" status="playing" />
         <Stat label="In backlog" value={count('backlog')} to="/games" status="backlog" />
         <Stat label="Completed" value={count('completed')} to="/games" status="completed" />
@@ -116,6 +117,7 @@ export function DashboardPage() {
             {formatHours(plannedThisWeek)} planned for the next 7 days
           </CardContent>
         </Card>
+        <ToBuyCard games={games} />
       </div>
 
       <div className="mt-4 grid gap-4 lg:grid-cols-5">
@@ -252,6 +254,43 @@ function Stat({
           <CardDescription>{label}</CardDescription>
           <CardTitle className="text-3xl">{value}</CardTitle>
         </CardHeader>
+      </Card>
+    </Link>
+  )
+}
+
+/** What the games you haven't bought yet cost together. Opens them on the Backlog page. */
+function ToBuyCard({ games }: { games: GameWithStats[] }) {
+  const toBuy = games.filter(isToBuy)
+  const total = usePriceTotal(toBuy)
+  const headline =
+    toBuy.length === 0
+      ? formatMoney(0, DISPLAY_CURRENCY)
+      : total.priced === 0
+        ? '—'
+        : total.foreign && total.converted != null
+          ? formatConverted(total.converted, DISPLAY_CURRENCY)
+          : total.text
+  const details =
+    toBuy.length === 0
+      ? ["You've bought every game on your list"]
+      : [
+          `${toBuy.length} game${toBuy.length === 1 ? '' : 's'}`,
+          total.foreign && total.priced > 0 && total.text,
+          total.unpriced > 0 && `${total.unpriced} without a price`,
+        ]
+  return (
+    <Link to="/games" search={{ toBuy: true }} className="sm:col-span-2 lg:col-span-1">
+      <Card className="h-full transition-colors hover:bg-muted/50">
+        <CardHeader>
+          <CardDescription className="flex items-center gap-1.5">
+            <ShoppingCartIcon className="size-3.5" /> Still to buy
+          </CardDescription>
+          <CardTitle className="text-3xl tabular-nums">{headline}</CardTitle>
+        </CardHeader>
+        <CardContent className="text-xs text-muted-foreground">
+          {details.filter(Boolean).join(' · ')}
+        </CardContent>
       </Card>
     </Link>
   )

@@ -1,6 +1,6 @@
 import { BackupFile } from '@backlog/shared'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { DownloadIcon, UploadIcon } from 'lucide-react'
+import { DownloadIcon, ShoppingCartIcon, UploadIcon } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { PageHeader } from '@/components/app-layout'
@@ -93,6 +93,22 @@ export function SettingsPage() {
 
 function SteamCard() {
   const steamId = useSettings((s) => s.steamId)
+  const qc = useQueryClient()
+  const syncOwned = useMutation({
+    mutationFn: api.steam.syncOwned,
+    onSuccess: (r) => {
+      if (r.status === 'not-configured')
+        toast.error('No Steam Web API key', {
+          description: 'Add STEAM_API_KEY to apps/server/.env and restart the app.',
+        })
+      else if (r.status === 'no-profile') toast.error('Enter your Steam profile first')
+      else if (r.marked)
+        toast.success(`Marked ${r.marked} game${r.marked === 1 ? '' : 's'} as bought`)
+      else toast.info('Nothing new: every game from your Steam library is already marked as bought')
+      return qc.invalidateQueries()
+    },
+    onError: (e) => toast.error(e.message),
+  })
   return (
     <Card>
       <CardHeader>
@@ -111,6 +127,20 @@ function SteamCard() {
           {/* Keyed by the saved value: restarts from it when it changes (e.g. after loading). */}
           <SteamIdInput key={steamId} saved={steamId} />
         </Field>
+        <div className="mt-4 grid justify-items-start gap-1.5 border-t pt-4">
+          <Button
+            variant="outline"
+            disabled={!steamId || syncOwned.isPending}
+            onClick={() => syncOwned.mutate()}
+          >
+            <ShoppingCartIcon />
+            {syncOwned.isPending ? 'Checking your library…' : 'Mark games I own on Steam as bought'}
+          </Button>
+          <p className="text-xs text-muted-foreground">
+            Also happens by itself when the app starts and every 12 hours, so a game you buy on
+            Steam leaves "Still to buy". It only ever marks games as bought, never the other way.
+          </p>
+        </div>
       </CardContent>
     </Card>
   )
